@@ -209,8 +209,6 @@ import { NightModeStore } from '../state/NightModeStore'
 import { SettingsRepository, SettingsPersistencePort, UiSettings, UI_SETTINGS_STORE, UI_SETTINGS_KEY } from '../state/SettingsRepository'
 import { accentForNightMode, slotsForNightMode, stellariumTheme, AstroColors, DEFAULT_SLOTS, ThemeSlots } from '../state/StellariumTheme'
 import { TimeWheelController } from '../state/TimeWheelController'
-import { BookmarkStore } from '../state/BookmarkStore'
-import { BookmarkPanel } from '../panels/panels/BookmarkPanel'
 import { CalendarsStore } from '../state/CalendarsStore'
 import { CalendarsPanel } from '../panels/panels/CalendarsPanel'
 import { MinorBodiesStore } from '../state/MinorBodiesStore'
@@ -358,8 +356,8 @@ import {
   LayerPresetState, LayerPresetDefinition, LayerPresetSnapshot, LAYER_PRESET_STORE, SATELLITE_SOURCE_TITLE_STORE,
   MARKING_LAYER_ACTION_IDS, CONTENT_LAYER_ACTION_IDS, AstroCsvExport, CELESTIAL_POSITION_CATEGORIES, HELIOCENTRIC_PLANET_ORBITS,
   HELIOCENTRIC_DISTANCE_GUIDES, PHENOMENA_START_OPTIONS,
-  GyroGuideProjection, SkyUiObstacle, BookmarkItem,
-  BookmarkRaw, BookmarksResponse, BOOKMARK_STORE, SEARCH_HISTORY_STORE, OBSERVING_STORE, LOCATION_STORE, QUICK_PANEL_STORE, INFO_WINDOW_STORE, NIGHT_MODE_STORE, ObserverLocationRecord, OFFLINE_APPGALLERY_BUILD,
+  GyroGuideProjection, SkyUiObstacle,
+  SEARCH_HISTORY_STORE, OBSERVING_STORE, LOCATION_STORE, QUICK_PANEL_STORE, INFO_WINDOW_STORE, NIGHT_MODE_STORE, ObserverLocationRecord, OFFLINE_APPGALLERY_BUILD,
   OcularsData, OcularsResponse, PointerCoordinatesData, PointerCoordinatesResponse,
   EquationOfTimeData, ArchaeoLinesData, ArchaeoPlanetOption, SatellitesData, SatelliteListItem,
   SatelliteSource, SatelliteUpdateSettings, SatelliteSourcesResponse, CatalogHealthEntry,
@@ -866,7 +864,6 @@ export struct WindowNativeNode {
   private panelRouteDirection: number = 1
   private widePanelScroller: Scroller = new Scroller()
   private compactPanelScroller: Scroller = new Scroller()
-  @State private bookmarkStore: BookmarkStore = new BookmarkStore()
   @State private telescopeStore: TelescopeStore = new TelescopeStore()
   @State private overlayStore: OverlayStore = new OverlayStore()
   @State private mosaicStore: MosaicStore = new MosaicStore()
@@ -1455,15 +1452,6 @@ export struct WindowNativeNode {
     this.objectDetailStore.attachHooks({
       requestSatellitePasses: (expectedName: string): void => { this.requestSatellitePasses(expectedName) }
     })
-    // Preferences 读写（原 getUIContext + @ohos.data.preferences）与持久化助手经 hooks 注入
-    //（store 不 import NAPI/UI 上下文）。
-    this.bookmarkStore.attachPort(hostPort)
-    this.bookmarkStore.attachHooks({
-      readBookmarksStorage: (): Promise<string> => this.readBookmarksStorage(),
-      saveBookmarksToStorage: (): void => { this.saveBookmarksToStorage() },
-      // 书签增删跳转提示经 BookmarkHostHooks.flashHint 注入。
-      flashHint: (text: ResourceStr): void => { this.flashHint(text) }
-    })
     this.obsListStore.attachHooks({
       readObservingListStorage: (): Promise<string> => this.readObservingListStorage(),
       writeObservingListStorage: (json: string): Promise<void> => this.writeObservingListStorage(json),
@@ -2013,7 +2001,6 @@ export struct WindowNativeNode {
     // { version: 1, records, heroKey } 并写回；AppStorage 仅作为进程内回退。
     this.obsListStore.loadObservingListFromStorage()
     this.searchStore.loadSearchHistoryFromStorage()
-    this.bookmarkStore.loadBookmarksFromStorage()
     this.registerFoldListeners()
     this.subscribeApplicationLifecycle()
     this.startupBridge().startupBridgeSync()
@@ -4455,28 +4442,8 @@ export struct WindowNativeNode {
     await store.flush()
   }
 
-  // ===== 书签本地持久化（@ohos.data.preferences）=====
-  private async saveBookmarksToStorage(): Promise<void> {
-    try {
-      const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext
-      const store = await preferences.getPreferences(ctx, BOOKMARK_STORE)
-      const jsonStr: string = JSON.stringify(this.bookmarkStore.list)
-      await store.put('bookmarks', jsonStr)
-      await store.flush()
-    } catch (e) {
-      hilog.warn(0xD002, 'Stellarium', 'save bookmarks failed: %{public}s', String(e))
-    }
-  }
-
-  // Preferences 原始读取助手：供 BookmarkStore.loadBookmarksFromStorage 经 hooks 调用。
-  private async readBookmarksStorage(): Promise<string> {
-    const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext
-    const store = await preferences.getPreferences(ctx, BOOKMARK_STORE)
-    return (await store.get('bookmarks', '[]')) as string
-  }
-
   // Preferences 原始读写助手：供 SearchStore.loadSearchHistoryFromStorage / saveSearchHistoryToStorage
-  // 经 hooks 调用（；与 readBookmarksStorage 同型，承载 getUIContext + @ohos.data.preferences）。
+  // 经 hooks 调用（承载 getUIContext + @ohos.data.preferences）。
   private async readSearchHistoryStorage(): Promise<string> {
     const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext
     const store = await preferences.getPreferences(ctx, SEARCH_HISTORY_STORE)
@@ -5754,8 +5721,6 @@ export struct WindowNativeNode {
       } else if (panel === 'catalogs') {
         // 离线与在线模式都加载：面板统一显示 9 级星表（引擎 checked 状态为准，桥不可用回退静态快照）。
         this.starCatalogCtl().loadStarCatalogs()
-      } else if (panel === 'bookmarks') {
-        this.bookmarkStore.loadBookmarks()
       } else if (panel === 'oculars') {
         this.pluginFeatureCtl().ensurePluginLoaded('Oculars', () => { this.telescopeStore.loadOculars(false) })
       } else if (panel === 'mosaicCamera') {
@@ -13286,15 +13251,7 @@ export struct WindowNativeNode {
 
   @Builder
   panelContentInstruments() {
-    if (this.activePanel === 'bookmarks') {
-      BookmarkPanel({
-        store: this.bookmarkStore,
-        selectedName: this.objectDetailStore.selectedName,
-        onSaveView: () => { this.bookmarkStore.addCurrentBookmark() },
-        onGoto: (id: string) => { this.bookmarkStore.gotoBookmark(id) },
-        onDelete: (id: string) => { this.bookmarkStore.deleteBookmark(id) }
-      })
-    } else if (this.activePanel === 'oculars') {
+    if (this.activePanel === 'oculars') {
       OcularsPanel({
         store: this.telescopeStore,
         editorRequest: this.ocularEditorRequest,

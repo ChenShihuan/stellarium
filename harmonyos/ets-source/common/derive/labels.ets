@@ -568,9 +568,6 @@ export function panelTitleFor(activePanel: string, configTab: number, isExpanded
   if (activePanel === 'catalogs') {
     return I18n.t('p_catalogs')
   }
-  if (activePanel === 'bookmarks') {
-    return I18n.t('p_bookmarks')
-  }
   if (activePanel === 'oculars') {
     return I18n.t('p_oculars')
   }
