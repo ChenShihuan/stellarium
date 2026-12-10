@@ -11,6 +11,7 @@ import { PlatformPort } from '../PlatformPort'
 import { ObservingSharePort } from '../ObservingSharePort'
 import { I18n } from '../../capability/I18n'
 import { qrQuietZonePx } from '../../common/derive/qrLayout'
+import { extractPngText, insertPngText } from '../../common/derive/pngText'
 import { resolveStellariumDetailMediaAsset } from '../../qability/StellariumResourceBootstrap'
 
 export class HostObservingSharePort implements ObservingSharePort {
@@ -389,6 +390,47 @@ export class HostObservingSharePort implements ObservingSharePort {
       } catch (_error) {
         // 已释放。
       }
+    }
+  }
+
+  async embedPngText(path: string, keyword: string, text: string): Promise<void> {
+    const stat = fileIo.statSync(path)
+    if (stat.size <= 0 || stat.size > 32 * 1024 * 1024) {
+      throw new Error('PNG size out of range: ' + stat.size.toString())
+    }
+    const file = fileIo.openSync(path, fileIo.OpenMode.READ_ONLY)
+    const source = new ArrayBuffer(stat.size)
+    try {
+      const read = fileIo.readSync(file.fd, source)
+      if (read !== stat.size) throw new Error('PNG read incomplete')
+    } finally {
+      fileIo.closeSync(file)
+    }
+    const output = insertPngText(new Uint8Array(source), keyword, text)
+    if (output === null) throw new Error('PNG has no IEND chunk')
+    const target = fileIo.openSync(path,
+      fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC | fileIo.OpenMode.WRITE_ONLY)
+    try {
+      fileIo.writeSync(target.fd, output.buffer)
+    } finally {
+      fileIo.closeSync(target)
+    }
+  }
+
+  readPngText(path: string, keyword: string): string {
+    try {
+      const stat = fileIo.statSync(path)
+      if (stat.size <= 0 || stat.size > 32 * 1024 * 1024) return ''
+      const file = fileIo.openSync(path, fileIo.OpenMode.READ_ONLY)
+      const source = new ArrayBuffer(stat.size)
+      try {
+        fileIo.readSync(file.fd, source)
+      } finally {
+        fileIo.closeSync(file)
+      }
+      return extractPngText(new Uint8Array(source), keyword)
+    } catch (_error) {
+      return ''
     }
   }
 

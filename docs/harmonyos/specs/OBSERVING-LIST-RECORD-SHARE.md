@@ -1,8 +1,9 @@
 # HarmonyOS 观测计划与观测记录（插件 + ArkUI）设计方案
 
-- **状态：** 设计稿（2026-12-09），待实现。
+- **状态：** 实施中（2026-12-10）。C++ 无头插件、模型持久化、`.sol`/`.ol` 编解码、OHOS 命令面、ArkTS store/controller、观测计划页、观测记录页、记录观测弹窗、旧 Preferences 自动迁移、记录分享图（目标聚合 + v2 QR + PNG iTXt）与「从分享图导入」已完成；时间栏按观测地时区刷新按用户要求挂起。
 - **范围：** C++ `ObservingPlanner` 无头插件、OHOS ArkUI 观测面板、`.sol`/`.ol` 兼容、观测记录分享图/二维码/PNG iTXt。
 - **依据：** 桌面 Stellarium `ObsListDialog` 的观测列表语义、用户提供的 `observingList_测试.sol`、现行 OHOS 观测列表面板。
+- **实施进度（2026-12-10）：** 阶段 1（插件骨架、模型、JSON 持久化、`.sol`/`.ol` codec、sample 回环测试）完成；阶段 2 的命令分发、快照接口与旧 Preferences 迁移命令完成；阶段 3 的 `ObservationPlanStore` / `ObservationLogStore` / `ObservingPlannerController` 完成；阶段 4 的观测计划页、观测记录页、记录观测弹窗、历史/优先级/日期/备注、WUT 与详情两个加入入口、记录导入导出与真机验收完成；旧观测列表页及 `ObjectPanel` / `ConfigFallbackPanel` 中的旧 store 入口已移除。阶段 5 的记录分享图完成：分享卡按目标聚合重复条目并显示观测次数/最近时间/地点，v2 QR 带目标 + 秒级观测时间 + 模拟标记，PNG 在 IEND 前写入 keyword `stellarium-observing` 的完整 `.sol`，记录页提供「从分享图导入」；v2 深链导入为独立 `shared-*` 列表；`exportObservingShareCard [listId]` 可按列表导出固定路径 PNG 供 CLI 验收。旧 `ObservingListStore` / `ObservingListController`、旧 v1 分享链接与旧分享/扫码/导出包装已删除，不再保留兼容层。宿主测试：`plugins/ObservingPlanner/test/CodecRoundTrip`、`StoreRoundTrip`、`scripts/test-ohos-observing-planner.mjs`、`test-ohos-observing-plan-ui.mjs`、`test-ohos-observation-share.mjs`；命令目录 489 条；完整引擎/HAP 构建与真机计划/记录/分享/扫码导入流程通过。
 
 ## 0. 背景与结论
 
@@ -419,7 +420,8 @@ ArkTS 不重组 `locationLine`，不拼 `.sol` 字段。
 
 - 选择观测记录列表（会话）。
 - 卡片按目标聚合重复条目，显示最近一次时间/地点/星等，并标注“观测 N 次”。
-- QR：紧凑 App Linking，目标 + 观测时间（秒级）+ 模拟标记；容量不足时对象级截断。
+- QR：紧凑 App Linking（仅 v2），目标 + 观测时间（秒级）+ 模拟标记；容量不足时按目标截断。旧 v1 分享链接不兼容，导入时提示无法识别。
+- 导入的目标/时间写入独立 `shared-*` 记录列表，避免不同来源混入同一列表。
 - PNG iTXt：
   - keyword：`stellarium-observing`；
   - 内容：该列表的完整 `.sol` JSON（含所有重复条目、notes、timeMode）；
@@ -479,9 +481,9 @@ ArkTS 不重组 `locationLine`，不拼 `.sol` 字段。
 - 手机端计划/记录/今晚推荐三页签；
 - 计划卡片记录按钮、详情面板记录入口；
 - 星等滚轮、备注、列表切换；
-- 时间栏跟随地点时区；
-- 分享图 PNG iTXt 可被“从分享图导入”读取；
-- QR 导入目标/时间；
+- 分享图 PNG iTXt 可被“从分享图导入”读取（纯函数回环 + PNG 解析测试）；
+- QR 导入目标/时间/模拟标记（v2 App Linking → 新观测记录列表）；
+- 时间栏跟随地点时区（按用户要求挂起，不属于本轮验收）；
 - UI contract 锚点、i18n、命令目录、构建通过。
 
 ## 13. 实施阶段

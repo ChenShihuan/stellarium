@@ -1,7 +1,7 @@
 import { Theme } from '@kit.ArkUI'
 import { I18n } from '../../pages/I18n'
 import { ObservingShareCardModel } from '../../state/ObservingShareStore'
-import { ObservingShareRow } from '../../common/derive/observingShare'
+import { ObservingShareRow } from '../../common/derive/observationShare'
 
 // 观测记录分享卡（纯展示 @Component，不 import 桥/store 写操作）。
 //

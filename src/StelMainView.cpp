@@ -67,6 +67,7 @@
 #include "../plugins/ArchaeoLines/src/ArchaeoLines.hpp"
 #include "../plugins/AngleMeasure/src/AngleMeasure.hpp"
 #include "../plugins/NavStars/src/NavStars.hpp"
+#include "../plugins/ObservingPlanner/src/ObservingPlanner.hpp"
 #include "../plugins/PointerCoordinates/src/PointerCoordinates.hpp"
 #include "../plugins/Satellites/src/Satellites.hpp"
 #include "../plugins/RemoteControl/src/RemoteControl.hpp"
@@ -4873,6 +4874,9 @@ QJsonObject selectedObjectJson(StelCore* core = nullptr, bool includeDetails = f
 	if (englishName.isEmpty() && !catalogIdentity.isEmpty()) result["catalogId"] = catalogIdentity;
 	result["type"] = object->getObjectTypeI18n();
 	result["objectType"] = object->getObjectType();
+	// 桌面 .sol 的 type 字段使用 Stellarium 对象类（Star/Nebula/Planet…），
+	// 与上面本地化的 type / 细分的 objectType 区分，供观测计划 targetKey 使用。
+	result["objectClass"] = selectedType;
 	if (object->getType() == QLatin1String("Nebula"))
 	{
 		const NebulaP nebula = qSharedPointerCast<Nebula>(object);
@@ -9709,6 +9713,32 @@ static void resolveOhosEarthLocation(StelLocation& location)
 
 }
 
+static bool isObservingPlannerCommand(const QString& commandName)
+{
+	return commandName == "getObservingPlannerState"
+		|| commandName == "observingPlannerSelftest"
+		|| commandName == "getObservationPlans"
+		|| commandName == "createObservationPlan"
+		|| commandName == "updateObservationPlan"
+		|| commandName == "deleteObservationPlan"
+		|| commandName == "setActiveObservationPlan"
+		|| commandName == "addPlanTarget"
+		|| commandName == "removePlanTarget"
+		|| commandName == "updatePlanTarget"
+		|| commandName == "getObservationLists"
+		|| commandName == "createObservationList"
+		|| commandName == "renameObservationList"
+		|| commandName == "deleteObservationList"
+		|| commandName == "getObservationEntries"
+		|| commandName == "appendObservationEntry"
+		|| commandName == "updateObservationEntry"
+		|| commandName == "deleteObservationEntry"
+		|| commandName == "getTargetObservationHistory"
+		|| commandName == "importObservations"
+		|| commandName == "exportObservationList"
+		|| commandName == "migrateLegacyObservingRecords";
+}
+
 static std::atomic<bool> s_ohosPluginsInitialized{false};
 
 // Cheap readiness probe for ArkUI: no Qt round-trip, no command queue. ArkTS
@@ -9831,6 +9861,18 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 		StelCore* core = StelApp::getInstance().getCore();
 		StelObjectMgr* objectMgr = GETSTELMODULE(StelObjectMgr);
 		StelMovementMgr* movementMgr = GETSTELMODULE(StelMovementMgr);
+
+		if (isObservingPlannerCommand(commandName))
+		{
+			ObservingPlanner* planner = GETSTELMODULE(ObservingPlanner);
+			if (!planner)
+			{
+				result["ok"] = false;
+				result["error"] = "ObservingPlanner plugin is not loaded";
+				return result;
+			}
+			return planner->handleCommand(commandName, arg);
+		}
 
 		if (commandName == "getCommandCatalog")
 		{
@@ -23151,6 +23193,7 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 			target["name"] = displayName;
 			target["englishName"] = designation;
 			target["type"] = object->getObjectTypeI18n();
+			target["objectType"] = object->getType();
 			target["jd"] = bestJD;
 			target["altitude"] = bestAltitude;
 			target["azimuth"] = bestAzimuth;
@@ -23311,6 +23354,7 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 				target["name"] = name;
 				target["englishName"] = designation;
 				target["type"] = object->getObjectTypeI18n();
+				target["objectType"] = object->getType();
 				target["jd"] = bestJD;
 				target["altitude"] = bestAltitude;
 				target["azimuth"] = bestAzimuth;

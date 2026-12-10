@@ -1,5 +1,5 @@
 import { image } from '@kit.ImageKit'
-import { ObservingShareRow } from '../common/derive/observingShare'
+import { ObservingShareRow } from '../common/derive/observationShare'
 
 // 观测记录分享卡模型：宿主 @State 持有，ObservingShareCard 以 @ObjectLink 消费。
 // PixelMap 放在 @Observed 类里而不是 @Prop，避免深拷贝图像句柄（§8.6 第 9 条）。

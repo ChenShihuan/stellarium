@@ -37,6 +37,7 @@ inline QStringList names()
 		"getStarCountFull,getStarFlags,getStarScale,getState,getSurveyState,getSpectralDatasets,listSpectralDatasets,getSpectralState,getTimeFormat,getTimeInfo,getTimeNavigationTarget,getTonightEvents,"
 		"getTracking,getTrailDisplaySettings,getVMagnitude,getVideoRecordingState,getViewCenterCoordinates,getViewDirection,getViewportOffset,getNavigationSettings,getKeyboardShortcuts,getInformationSettings,getTimeSettings,getEphemerisSettings,getVividRenderingState,getCometAnalyticalTail,"
 		"getViewportSize,getUiLayout,getWutTargets,gotoNebulaTexture,gotoRADec,gyroDiagnostic,importCollaborationSession,importConfig,importNebulaTexture,importScript,readScript,saveScript,deleteScript,importStarCatalog,listMatchingObjects,listNebulaTextures,listObjects,"
+		"getObservingPlannerState,observingPlannerSelftest,getObservationPlans,createObservationPlan,updateObservationPlan,deleteObservationPlan,setActiveObservationPlan,addPlanTarget,removePlanTarget,updatePlanTarget,getObservationLists,createObservationList,renameObservationList,deleteObservationList,getObservationEntries,appendObservationEntry,updateObservationEntry,deleteObservationEntry,getTargetObservationHistory,importObservations,exportObservationList,migrateLegacyObservingRecords,"
 		"listRecordings,loadPlugin,loadRecording,moveToAltAz,moveToSelected,moveToSelectedAt,panBy,pauseScript,playScript,"
 		"pointAtSky,pointAtSkyStop,refreshNebulaTextures,reloadSkyCulture,removeNebulaTexture,resetAngleMeasure,retryDeepSkyImages,resumeScript,saveRecording,saveScreenShot,captureObservingHero,searchObject,"
 		"selectAt,probeSelectAt,getObjectScreenPosition,getTouchPickRadius,setTouchPickRadius,setPointerPosition,selftestActions,setAbsoluteStarScale,setActionChecked,setActionStates,setApplicationForeground,setRemoteControl,getRemoteControlState,"
@@ -79,6 +80,7 @@ inline bool isRestricted(const QString& name)
 {
 	if (name == "remindCalendarEvent" || name == "setHapticEnabled" || name == "playHapticFeedback" ||
 		name == "setNotificationSubscription" || name == "setNotificationQuietHours") return true;
+	if (name == "importObservations" || name == "migrateLegacyObservingRecords") return true;
 	return name == "setConfigString" || name == "importConfig" || name == "importScript" || name == "importStarCatalog" || name == "exportConfig" || name == "applyCollaborationSession" || name == "importCollaborationSession" ||
 		name == "downloadStarCatalog" || name == "removeStarCatalog" || name == "loadPlugin" || name == "unloadPlugin" || name == "setPluginLoadAtStartup" ||
 		name.startsWith("telescope") || name == "setTelescopeLivePosition" || name == "startVideoRecording" || name == "stopVideoRecording" ||
@@ -151,6 +153,23 @@ inline QJsonObject item(const QString& name)
 	{
 		value["description"] = QStringLiteral("按记录时刻离屏渲染目标天区为 PNG（观测列表分享主图）。JSON: name/raHours/decDegrees/jd/marginPercent/width/height/satellite；行星按含环角径加留白取景，卫星使用宽视野并保留轨道线；渲染后恢复时间、视角、FOV 与显示开关。");
 		value["examplePayload"] = R"({"name":"Pleiades","jd":2461045.123,"marginPercent":80,"width":1080,"height":1920,"satellite":false})";
+	}
+	else if (name == "getObservingPlannerState")
+	{
+		value["description"] = QStringLiteral("读取观测计划、活动计划目标（含跨全部观测列表推导的已观测次数/最近时间/地点/星等摘要）、观测记录列表与活动列表条目快照。");
+	}
+	else if (name == "appendObservationEntry")
+	{
+		value["description"] = QStringLiteral("记录一次观测：C++ 采集当前 UTC JD、StelLocation 行、J2000 坐标、星等、FOV 与地景；JSON 可覆盖 listId/target/magnitude/notes/jd/timeMode，addToPlan 默认 true。重复目标保留为独立条目。");
+		value["examplePayload"] = R"({"listId":"","target":{"designation":"M 42","name":"Great Orion Nebula","type":"Nebula"},"notes":"","addToPlan":true})";
+	}
+	else if (name == "importObservations" || name == "exportObservationList")
+	{
+		value["description"] = QStringLiteral("导入 .sol/.ol/旧 JSON（strategy=append|replace|copy，mode=logs|plan）或导出当前 .sol/全部 .ol；只处理 JSON 内容，文件选择与保存路径由 ArkTS 端口负责。");
+	}
+	else if (name == "migrateLegacyObservingRecords")
+	{
+		value["description"] = QStringLiteral("把旧 OHOS Preferences observingList 负载迁移为默认观测计划目标与「历史观测记录」条目；迁移前写备份，成功后记录版本。");
 	}
 	else if (name == "searchObject") value["examplePayload"] = "M31";
 	else if (name == "setFOV" || name == "setFieldOfView") value["examplePayload"] = "45";
