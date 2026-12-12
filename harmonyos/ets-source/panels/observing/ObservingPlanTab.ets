@@ -8,17 +8,19 @@ import {
   ObservationHistoryEntry,
   ObservationLogList,
   ObservationPlan,
-  ObservationPlanTarget
+  ObservationPlanTarget,
+  ObservationPlanTargetInput
 } from '../../common/types/StellariumTypes'
 import {
   observationPlanDisplayName,
+  observationPlanEntryLocationName,
   observationPlanJdText,
   observationPlanLocationName
 } from '../../common/derive/observingPlan'
 import { UI_RADIUS_CONTROL } from '../../common/ui/UiTokens'
 import {
-  MODAL_BUTTON_HEIGHT, MODAL_CARD_PADDING, MODAL_HEIGHT_FORM, MODAL_MAX_WIDTH, MODAL_WIDTH_COMPACT,
-  MODAL_WIDTH_FORM, ModalCardModifier, ModalDialogHeader, ModalScrim,
+  MODAL_BUTTON_HEIGHT, MODAL_CARD_PADDING, MODAL_HEIGHT_FORM, MODAL_MAX_WIDTH,
+  MODAL_WIDTH_COMPACT, MODAL_WIDTH_FORM, ModalCardModifier, ModalDialogHeader, ModalScrim,
   modalButtonBackground, modalButtonTextColor
 } from '../../common/ui/ModalDialog'
 
@@ -44,11 +46,6 @@ export struct ObservingPlanTab {
   @State private editDate: string = ''
   @State private editNotes: string = ''
   @State private editError: string = ''
-  @State private recordTargetKey: string = ''
-  @State private recordListId: string = ''
-  @State private recordMagnitudeDraft: string = ''
-  @State private recordNotesDraft: string = ''
-  @State private recordError: string = ''
   @State private historyOpen: boolean = false
   @State private historyTargetKey: string = ''
   @State private historyTargetName: string = ''
@@ -61,8 +58,9 @@ export struct ObservingPlanTab {
   onRemoveTarget: (targetKey: string) => void = () => {}
   onUpdateTarget: (targetKey: string, priority: string, plannedDate: string, notes: string) => boolean =
     () => false
-  onRecordTarget: (target: ObservationPlanTarget, listId: string, magnitude: string, notes: string) => boolean =
-    () => false
+  onBeginRecord: (target: ObservationPlanTargetInput, listId: string) => void =
+    (target: ObservationPlanTargetInput, listId: string) => {}
+  onFocusTarget: (designation: string) => void = (designation: string) => {}
   onLoadHistory: (targetKey: string, onDone: (entries: ObservationHistoryEntry[]) => void) => void =
     (targetKey: string, onDone: (entries: ObservationHistoryEntry[]) => void) => { onDone([]) }
   onOpenSearch: () => void = () => {}
@@ -195,33 +193,32 @@ export struct ObservingPlanTab {
     this.editTargetKey = ''
   }
 
-  private openRecord(target: ObservationPlanTarget): void {
-    this.targetMenuKey = ''
-    this.recordTargetKey = target.targetKey
-    this.recordListId = this.logStore.defaultListId
-    if (this.recordListId.length === 0 && this.logStore.lists.length > 0) {
-      this.recordListId = this.logStore.lists[0].id
+  private targetInputOf(target: ObservationPlanTarget): ObservationPlanTargetInput {
+    return {
+      targetKey: target.targetKey,
+      designation: target.designation,
+      name: target.name,
+      nameI18n: target.nameI18n,
+      type: target.type,
+      objtype: target.objtype,
+      catalogId: target.catalogId,
+      magnitude: target.magnitude,
+      constellation: target.constellation,
+      raHours: target.raHours,
+      decDegrees: target.decDegrees,
+      hasManualCoords: target.hasManualCoords
     }
-    this.recordMagnitudeDraft = target.magnitude > -999 ? target.magnitude.toFixed(2) : ''
-    this.recordNotesDraft = ''
-    this.recordError = ''
   }
 
-  private submitRecord(): void {
-    const target = this.targetOf(this.recordTargetKey)
-    if (target === null) {
-      this.recordError = I18n.t('obs_record_save_failed')
-      return
-    }
-    if (this.recordListId.length === 0) {
-      this.recordError = I18n.t('obs_record_no_list')
-      return
-    }
-    if (!this.onRecordTarget(target, this.recordListId, this.recordMagnitudeDraft.trim(), this.recordNotesDraft.trim())) {
-      this.recordError = I18n.t('obs_record_save_failed')
-      return
-    }
-    this.recordTargetKey = ''
+  private preferredRecordListId(): string {
+    if (this.logStore.defaultListId.length > 0) return this.logStore.defaultListId
+    return this.logStore.lists.length > 0 ? this.logStore.lists[0].id : ''
+  }
+
+  // 计划页「记录」：先请宿主在星图选中目标并创建草稿，表单由观测面板统一承载。
+  private openRecord(target: ObservationPlanTarget): void {
+    this.targetMenuKey = ''
+    this.onBeginRecord(this.targetInputOf(target), this.preferredRecordListId())
   }
 
   private openHistory(target: ObservationPlanTarget): void {
@@ -238,7 +235,6 @@ export struct ObservingPlanTab {
   private closeEditors(): void {
     this.planDialogOpen = false
     this.editTargetKey = ''
-    this.recordTargetKey = ''
     this.historyOpen = false
     this.targetMenuKey = ''
   }
@@ -271,42 +267,45 @@ export struct ObservingPlanTab {
     Column({ space: 6 }) {
       Row({ space: 6 }) {
         this.planChips()
-        Button('+')
-          .fontSize(16).fontColor(this.c.onAccent).backgroundColor(this.c.accent)
-          .borderRadius(UI_RADIUS_CONTROL).height(32).width(34)
+      }.width('100%')
+      Row({ space: 6 }) {
+        Text(this.planSummaryText())
+          .fontSize(panelFontSize(11, this.readableUi)).fontColor(this.c.sub)
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+        Button(I18n.t('obs_plan_new_short'))
+          .fontSize(11).fontColor(this.c.onAccent).backgroundColor(this.c.accent)
+          .borderRadius(UI_RADIUS_CONTROL).height(28).padding({ left: 10, right: 10 })
           .id('obs-plan-new')
           .onClick(() => { this.openPlanDialog('create') })
-        Button('···')
-          .fontSize(14).fontColor(this.c.sub).backgroundColor(this.c.bg)
-          .borderRadius(UI_RADIUS_CONTROL).height(32).width(34)
+        Button(I18n.t('obs_plan_manage'))
+          .fontSize(11).fontColor(this.c.sub).backgroundColor(this.c.softStrong)
+          .borderRadius(UI_RADIUS_CONTROL).height(28).padding({ left: 10, right: 10 })
           .id('obs-plan-menu')
           .onClick(() => { this.planMenuOpen = !this.planMenuOpen })
-      }.width('100%')
+      }.width('100%').padding({ left: 4, right: 4 })
       if (this.planMenuOpen) {
         Row({ space: 6 }) {
           Text(I18n.t('obs_plan_menu_rename'))
-            .fontSize(12).fontColor(this.c.text).backgroundColor(this.c.softStrong)
-            .borderRadius(UI_RADIUS_CONTROL).height(32).padding({ left: 12, right: 12 })
+            .fontSize(11).fontColor(this.c.text).backgroundColor(this.c.softStrong)
+            .borderRadius(UI_RADIUS_CONTROL).height(30).padding({ left: 10, right: 10 })
             .id('obs-plan-menu-rename')
             .onClick(() => { this.openPlanDialog('rename') })
           if (this.planStore.plans.length > 1) {
             Text(I18n.t('obs_plan_menu_delete'))
-              .fontSize(12).fontColor(this.c.errorText).backgroundColor(this.c.softStrong)
-              .borderRadius(UI_RADIUS_CONTROL).height(32).padding({ left: 12, right: 12 })
+              .fontSize(11).fontColor(this.c.errorText).backgroundColor(this.c.softStrong)
+              .borderRadius(UI_RADIUS_CONTROL).height(30).padding({ left: 10, right: 10 })
               .id('obs-plan-menu-delete')
               .onClick(() => { this.confirmDeletePlan() })
           }
           Text('').layoutWeight(1)
         }.width('100%').padding({ left: 4, right: 4 })
       }
-      Row({ space: 8 }) {
-        Text(this.planSummaryText()).fontSize(panelFontSize(12, this.readableUi)).fontColor(this.c.sub).layoutWeight(1)
-        if (this.activePlan() !== null && this.activePlan()!.description.length > 0) {
-          Text(this.activePlan()!.description)
-            .fontSize(11).fontColor(this.c.sub).maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-        }
-      }.width('100%').padding({ left: 6, right: 6 })
+      if (this.activePlan() !== null && this.activePlan()!.description.length > 0) {
+        Text(this.activePlan()!.description)
+          .fontSize(10).fontColor(this.c.sub).maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%').padding({ left: 6, right: 6 })
+      }
       Row({ space: 6 }) {
         this.filterChip('all', I18n.t('obs_plan_filter_all'))
         this.filterChip('unobserved', I18n.t('obs_plan_filter_unobserved'))
@@ -360,11 +359,15 @@ export struct ObservingPlanTab {
               .textOverflow({ overflow: TextOverflow.Ellipsis })
           }
         }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-        Text('···')
-          .fontSize(14).fontColor(this.c.sub).width(28).height(28)
-          .textAlign(TextAlign.Center)
-          .id('obs-plan-row-menu-' + index.toString())
-          .onClick(() => { this.targetMenuKey = this.targetMenuKey === target.targetKey ? '' : target.targetKey })
+        .onClick(() => { this.onFocusTarget(target.designation) })
+        Stack() {
+          SymbolGlyph($r('sys.symbol.more'))
+            .fontSize(18)
+            .fontColor([this.c.sub])
+        }
+        .width(28).height(28)
+        .id('obs-plan-row-menu-' + index.toString())
+        .onClick(() => { this.targetMenuKey = this.targetMenuKey === target.targetKey ? '' : target.targetKey })
       }.width('100%')
       Row({ space: 8 }) {
         Button(target.summary !== undefined && target.summary.observed
@@ -533,71 +536,6 @@ export struct ObservingPlanTab {
   }
 
   @Builder
-  private recordDialog() {
-    Column({ space: 10 }) {
-      ModalDialogHeader({
-        title: I18n.t('obs_record_title'),
-        subtitle: this.recordTargetKey.length > 0 && this.targetOf(this.recordTargetKey) !== null
-          ? this.targetName(this.targetOf(this.recordTargetKey)!) : '',
-        onClose: () => { this.recordTargetKey = '' }
-      })
-      Text(I18n.t('obs_record_auto_hint')).fontSize(11).fontColor(this.c.sub).width('100%')
-      Text(I18n.t('obs_record_list')).fontSize(12).fontColor(this.c.sub).width('100%')
-      if (this.logStore.lists.length === 0) {
-        Text(I18n.t('obs_record_no_list')).fontSize(12).fontColor(this.c.errorText).width('100%')
-      } else {
-        Scroll() {
-          Row({ space: 6 }) {
-            ForEach(this.logStore.lists, (list: ObservationLogList) => {
-              Text(list.name)
-                .fontSize(11)
-                .fontColor(this.recordListId === list.id ? this.c.onAccent : this.c.sub)
-                .padding({ left: 10, right: 10, top: 5, bottom: 5 })
-                .backgroundColor(this.recordListId === list.id ? this.c.accent : this.c.bg)
-                .borderRadius(UI_RADIUS_CONTROL)
-                .onClick(() => { this.recordListId = list.id })
-            }, (list: ObservationLogList) => list.id)
-          }
-        }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).width('100%')
-      }
-      TextInput({ text: this.recordMagnitudeDraft, placeholder: I18n.t('obs_record_magnitude') })
-        .width('100%').height(40)
-        .fontSize(13).fontColor(this.c.text)
-        .backgroundColor(this.c.softStrong).borderRadius(UI_RADIUS_CONTROL)
-        .maxLength(8)
-        .onChange((value: string) => { this.recordMagnitudeDraft = value })
-        .id('obs-record-magnitude')
-      TextArea({ text: this.recordNotesDraft, placeholder: I18n.t('obs_record_notes') })
-        .width('100%').height(88)
-        .fontSize(13).fontColor(this.c.text)
-        .backgroundColor(this.c.softStrong).borderRadius(UI_RADIUS_CONTROL)
-        .maxLength(500)
-        .onChange((value: string) => { this.recordNotesDraft = value })
-        .id('obs-record-notes')
-      if (this.recordError.length > 0) {
-        Text(this.recordError).fontSize(11).fontColor(this.c.errorText).width('100%')
-      }
-      Row({ space: 10 }) {
-        Button(I18n.t('cancel'))
-          .fontSize(13).fontColor(modalButtonTextColor(this.c, 'secondary'))
-          .backgroundColor(modalButtonBackground(this.c, 'secondary'))
-          .borderRadius(UI_RADIUS_CONTROL).height(MODAL_BUTTON_HEIGHT).layoutWeight(1)
-          .id('obs-record-cancel')
-          .onClick(() => { this.recordTargetKey = '' })
-        Button(I18n.t('obs_plan_save'))
-          .fontSize(13).fontColor(modalButtonTextColor(this.c, 'primary'))
-          .backgroundColor(modalButtonBackground(this.c, 'primary'))
-          .borderRadius(UI_RADIUS_CONTROL).height(MODAL_BUTTON_HEIGHT).layoutWeight(1)
-          .id('obs-record-save')
-          .onClick(() => { this.submitRecord() })
-      }.width('100%')
-    }
-    .attributeModifier(new ModalCardModifier(this.c.isNight, MODAL_WIDTH_FORM, MODAL_CARD_PADDING,
-      MODAL_MAX_WIDTH, MODAL_HEIGHT_FORM, this.c.border))
-    .onClick(() => {})
-  }
-
-  @Builder
   private historyDialog() {
     Column({ space: 8 }) {
       ModalDialogHeader({
@@ -619,7 +557,7 @@ export struct ObservingPlanTab {
                       .fontSize(10).fontColor(this.c.sub)
                   }
                 }.width('100%')
-                Text((entry.locationName.length > 0 ? entry.locationName : entry.location) +
+                Text(observationPlanEntryLocationName(entry) +
                   (entry.listName.length > 0 ? ' · ' + entry.listName : ''))
                   .fontSize(10).fontColor(this.c.sub).maxLines(1)
                   .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -655,8 +593,6 @@ export struct ObservingPlanTab {
         this.planDialog()
       } else if (this.editTargetKey.length > 0) {
         this.targetEditDialog()
-      } else if (this.recordTargetKey.length > 0) {
-        this.recordDialog()
       } else if (this.historyOpen) {
         this.historyDialog()
       }
@@ -677,7 +613,7 @@ export struct ObservingPlanTab {
       }
     }.width('100%').padding({ left: 4, right: 4 })
     .bindContentCover(this.planDialogOpen || this.editTargetKey.length > 0 ||
-      this.recordTargetKey.length > 0 || this.historyOpen, this.editorCover, {
+      this.historyOpen, this.editorCover, {
       onDisappear: () => { this.closeEditors() }
     })
   }

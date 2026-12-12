@@ -3,6 +3,7 @@ import { ObservationLogStore } from '../state/ObservationLogStore'
 import { ObservationPlanStore } from '../state/ObservationPlanStore'
 import {
   ObservationEntriesResponse,
+  ObservationEntryResponse,
   ObservationExportResponse,
   ObservationHistoryEntry,
   ObservationHistoryResponse,
@@ -13,15 +14,56 @@ import {
   ObservationPlannerStateResponse,
   ObservationPlansResponse,
   ObservationPlanTargetInput,
+  ObservationRecordDraft,
   ObservationRecordInput,
   StellariumBridgeResponse
 } from '../common/types/StellariumTypes'
+import { observationPlanTargetKey } from '../common/derive/observingPlan'
+
+// 记录草稿的追加载荷：打开记录页时由 C++ 采集 jd/地点/J2000 坐标；
+// 手绘坐标目标额外带上计划里的星等，避免继承当前选中天体。
+interface ObservationDraftAppendPayload {
+  listId: string
+  target: ObservationPlanTargetInput
+  addToPlan: boolean
+  magnitude?: string
+}
+
+// 跨列表保存时按采集时刻原样搬移草稿，而不是重新采集。
+interface ObservationMoveTarget {
+  designation: string
+  name: string
+  nameI18n: string
+  type: string
+  objtype: string
+  constellation: string
+  ra: string
+  dec: string
+}
+
+interface ObservationMovePayload {
+  listId: string
+  target: ObservationMoveTarget
+  addToPlan: boolean
+  jd: number
+  locationLine: string
+  landscapeID: string
+  fov: number
+  timeMode: string
+  notes: string
+  magnitude: string
+  isVisibleMarker: boolean
+}
 
 // 观测计划/记录控制器：只依赖 CommandPort 与两个 store，不 import ArkUI/NAPI。
 // C++ 插件负责采集观测时刻、地点行、J2000 坐标与摘要；控制器只组装命令与刷新快照。
 export interface ObservingPlannerHostHooks {
   ensureObservingPanel(): void
   flashHint(text: string): void
+  // 目标无法在星图中选中且没有手绘坐标时不创建记录。
+  recordUnavailable?: () => void
+  // 记录列表加载完成后的宿主维护钩子（例如把历史“当前位置”回填为具体地点）。
+  entriesLoaded?: (listId: string, entries: ObservationLogEntry[]) => void
 }
 
 export class ObservingPlannerController {
@@ -30,6 +72,7 @@ export class ObservingPlannerController {
   private logStore: ObservationLogStore | null = null
   private hooks: ObservingPlannerHostHooks | null = null
   private loadSequence: number = 0
+  private pendingRecord: ObservationRecordDraft | null = null
 
   attach(port: CommandPort, planStore: ObservationPlanStore, logStore: ObservationLogStore,
     hooks: ObservingPlannerHostHooks): void {
@@ -174,7 +217,24 @@ export class ObservingPlannerController {
       listId.length > 0 ? JSON.stringify({ listId: listId }) : '', (raw) => {
         const response = raw as ObservationEntriesResponse
         if (this.logStore !== null) this.logStore.applyEntries(response)
+        if (this.hooks !== null && this.hooks.entriesLoaded !== undefined) {
+          const entries = response.list !== undefined && response.list.entries !== undefined
+            ? response.list.entries : []
+          this.hooks.entriesLoaded(listId, entries)
+        }
       })
+  }
+
+  // 只替换条目的地点行（历史“当前位置”回填）；其余字段由 C++ 保留。
+  updateEntryLocation(listId: string, entryId: string, locationLine: string,
+    onDone?: () => void): boolean {
+    const port = this.requirePort()
+    if (port === null) return false
+    port.requestWhenReady('updateObservationEntry',
+      JSON.stringify({ listId: listId, entryId: entryId, locationLine: locationLine }),
+      (): void => { if (onDone !== undefined) onDone() },
+      (): void => { if (onDone !== undefined) onDone() }, 0, 200, 60)
+    return true
   }
 
   // 分享等一次性读取，不替换面板当前 entries，避免改变记录页正在查看的列表。
@@ -193,6 +253,151 @@ export class ObservingPlannerController {
       this.load()
       if (onDone !== undefined) onDone()
     })
+  }
+
+  hasPendingRecord(): boolean {
+    return this.pendingRecord !== null
+  }
+
+  // 打开记录页即创建草稿：先在星图选中目标（J2000 坐标来源），
+  // 再让 C++ 采集打开时刻、地点、视场与地景；返回的 entry 直接驱动表单。
+  beginRecord(target: ObservationPlanTargetInput, listId: string,
+    onDone: (draft: ObservationRecordDraft | null) => void): boolean {
+    const port = this.requirePort()
+    if (port === null) return false
+    // 上一次草稿的表单请求若尚未被页面消费（面板未挂载/请求被覆盖），先清理，
+    // 避免留下孤儿条目。
+    if (this.pendingRecord !== null) this.cancelRecord()
+    const designation = (target.designation ?? '').trim()
+    const query = designation.length > 0 ? designation : (target.name ?? '').trim()
+    if (query.length === 0) {
+      this.notifyUnavailable()
+      onDone(null)
+      return false
+    }
+    const manual = target.hasManualCoords === true
+    let settled = false
+    const proceed = (found: boolean): void => {
+      if (settled) return
+      settled = true
+      if (!found && !manual) {
+        this.notifyUnavailable()
+        onDone(null)
+        return
+      }
+      this.appendDraft(target, listId, manual, onDone)
+    }
+    port.requestInteractive('searchObject', query + '|selectOnly',
+      (response: StellariumBridgeResponse): void => { proceed(response.found === true) },
+      (): void => { proceed(false) })
+    return true
+  }
+
+  private notifyUnavailable(): void {
+    if (this.hooks !== null && this.hooks.recordUnavailable !== undefined) this.hooks.recordUnavailable()
+  }
+
+  private appendDraft(target: ObservationPlanTargetInput, listId: string, manual: boolean,
+    onDone: (draft: ObservationRecordDraft | null) => void): void {
+    const port = this.requirePort()
+    if (port === null) { onDone(null); return }
+    const payload: ObservationDraftAppendPayload = {
+      listId: listId,
+      target: target,
+      addToPlan: true
+    }
+    if (manual) {
+      payload.magnitude = target.magnitude !== undefined && target.magnitude > -999
+        ? target.magnitude.toFixed(2) : ''
+    }
+    port.requestWhenReady('appendObservationEntry', JSON.stringify(payload),
+      (raw: StellariumBridgeResponse): void => {
+        const response = raw as ObservationEntryResponse
+        if (response.ok !== true || response.entry === undefined) {
+          this.notify(response.error !== undefined ? response.error : '')
+          onDone(null)
+          return
+        }
+        const entry = response.entry
+        const draft: ObservationRecordDraft = {
+          listId: response.listId !== undefined && response.listId.length > 0 ? response.listId : listId,
+          entry: entry,
+          targetKey: observationPlanTargetKey(entry.type,
+            entry.designation.length > 0 ? entry.designation : entry.name),
+          planTargetAdded: response.planTargetAdded === true
+        }
+        this.pendingRecord = draft
+        onDone(draft)
+      },
+      (failed: StellariumBridgeResponse): void => {
+        this.notify(failed.error !== undefined ? failed.error : '')
+        onDone(null)
+      }, 0, 200, 60)
+  }
+
+  // 保存草稿：同列表只更新星等/备注；换了列表则按采集时刻原样搬到新列表再删旧条目。
+  commitRecord(listId: string, magnitude: string, notes: string, onDone?: () => void): boolean {
+    const draft = this.pendingRecord
+    if (draft === null) return false
+    this.pendingRecord = null
+    if (listId.length === 0 || listId === draft.listId) {
+      return this.requestReady('updateObservationEntry',
+        JSON.stringify({ listId: draft.listId, entryId: draft.entry.entryId, notes: notes, magnitude: magnitude }),
+        (): void => {
+          this.load()
+          if (onDone !== undefined) onDone()
+        })
+    }
+    const payload: ObservationMovePayload = {
+      listId: listId,
+      target: {
+        designation: draft.entry.designation,
+        name: draft.entry.name,
+        nameI18n: draft.entry.nameI18n,
+        type: draft.entry.type,
+        objtype: draft.entry.objtype,
+        constellation: draft.entry.constellation,
+        ra: draft.entry.ra,
+        dec: draft.entry.dec
+      },
+      addToPlan: false,
+      jd: draft.entry.jd,
+      locationLine: draft.entry.location,
+      landscapeID: draft.entry.landscapeID,
+      fov: draft.entry.fov,
+      timeMode: draft.entry.timeMode,
+      notes: notes,
+      magnitude: magnitude,
+      isVisibleMarker: draft.entry.isVisibleMarker
+    }
+    return this.requestReady('appendObservationEntry', JSON.stringify(payload), (): void => {
+      this.requestReady('deleteObservationEntry',
+        JSON.stringify({ listId: draft.listId, entryId: draft.entry.entryId }),
+        (): void => {
+          this.load()
+          if (onDone !== undefined) onDone()
+        })
+    })
+  }
+
+  // 取消记录页：删除草稿条目；若打开表单时自动把目标加入了计划，也一并回滚。
+  cancelRecord(onDone?: () => void): boolean {
+    const draft = this.pendingRecord
+    if (draft === null) return false
+    this.pendingRecord = null
+    const finish = (): void => {
+      if (draft.planTargetAdded) {
+        this.requestReady('removePlanTarget', JSON.stringify({ targetKey: draft.targetKey }), (): void => {
+          this.load()
+          if (onDone !== undefined) onDone()
+        })
+      } else {
+        this.load()
+        if (onDone !== undefined) onDone()
+      }
+    }
+    return this.requestReady('deleteObservationEntry',
+      JSON.stringify({ listId: draft.listId, entryId: draft.entry.entryId }), finish)
   }
 
   updateEntry(listId: string, entryId: string, notes: string, magnitude: string,

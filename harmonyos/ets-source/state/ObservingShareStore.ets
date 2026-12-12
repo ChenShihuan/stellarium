@@ -17,6 +17,8 @@ export class ObservingShareCardModel {
   downloadQrPixelMap: image.PixelMap | undefined = undefined
   qrPartialText: string = ''
   qrFailed: boolean = false
+  // 本次分享图是否写入了完整观测列表（PNG iTXt）；卡片据此显示“可从图片导入”提示。
+  embedsRecords: boolean = false
   // 题图必须先解码为 PixelMap 再交给隐藏卡片：Image(沙箱路径) 在离屏快照中
   // 可能加载失败而静默落到 fallback（真机 1.0.12 已复现）。
   backgroundPixelMap: image.PixelMap | undefined = undefined

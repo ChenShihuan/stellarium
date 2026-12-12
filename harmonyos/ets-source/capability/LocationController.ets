@@ -400,7 +400,12 @@ export class LocationController {
       // restoring old records resolves after the observer commit.
       if (!this.pickerAtLocation(latitude, longitude)) return
       this.pickerStore.gpsPlaceDetail = detail
-      // Persist the name with the observer record so restart keeps `GPS · <admin division>`.
+      // The engine's StelLocation.name is what appendObservationEntry snapshots.
+      // Without this silent same-coordinate rename, every GPS record would be
+      // saved as the generic "当前位置" even though the panel shows `GPS · <place>`.
+      this.pickerStore.locationPickerName = detail
+      this.syncGpsPlaceNameToEngine(detail, latitude, longitude)
+      // Persist the specific name so restart restores it instead of "当前位置".
       void this.saveObserverLocationToStorage()
       if (this.hasLastEarthLocation) {
         this.lastEarthGpsDetail = detail
@@ -416,6 +421,17 @@ export class LocationController {
     } catch (_error) {
       // Keep the GPS-only label if the reverse geocoder is unavailable.
     }
+  }
+
+  // GPS 逆地理精修完成后，把具体行政区名同步到引擎 StelLocation.name。
+  // appendObservationEntry 直接序列化 core 当前地点；若不同步，所有 GPS 记录
+  // 都只会写入“当前位置”。坐标不变，静默提交，且 gpsPlaceDetail 已非空，
+  // commitLocation 不会再次触发逆地理。
+  private syncGpsPlaceNameToEngine(name: string, latitude: number, longitude: number): void {
+    if (name.length === 0 || this.pickerStore.locationSource !== 'gps') return
+    if (this.sessionToolStore.observerPlanetPending) return
+    this.setLocation(name, latitude, longitude, this.pickerStore.locationPickerAltitude,
+      'Earth', true, 'gps')
   }
 
   private pickerAtLocation(latitude: number, longitude: number): boolean {
@@ -761,8 +777,11 @@ export class LocationController {
     const detail = typeof rec.detail === 'string' ? rec.detail : ''
     this.pickerStore.gpsPlaceDetail = source === 'gps' ? detail : ''
     this.restoreAutoRefreshPending = source === 'gps' && planet === 'Earth'
+    // 持久化里 GPS 的 name 可能仍是“当前位置”，detail 才是具体行政区；
+    // 启动恢复必须把 detail 写进引擎，否则重启后新建记录又回到“当前位置”。
+    const engineName = source === 'gps' && planet === 'Earth' && detail.length > 0 ? detail : name
     hilog.info(0x0000, 'StellariumArkUI', '[location] restoring persisted observer location')
-    this.setLocation(name, rec.latitude, rec.longitude, restoredAltitude, planet, true, source)
+    this.setLocation(engineName, rec.latitude, rec.longitude, restoredAltitude, planet, true, source)
     // 非地球记录会在随后的 setObserverPlanet 中由自动匹配覆盖，这里无需判断 planet。
     this.requestSavedEarthLandscapeRestore()
   }

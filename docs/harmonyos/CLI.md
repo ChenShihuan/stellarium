@@ -5,6 +5,8 @@
 观测面板为「观测计划 / 观测记录 / 今晚推荐」三页签；计划与记录由无头 `ObservingPlanner` 插件持久化。旧观测列表 store、旧 v1 分享链接和旧 UI 命令已删除。
 
 - `setObservingTab plan|records|tonight`：切换页签；面板未打开时先打开。
+- `openObservationRecordForm [targetKey]`：打开记录表单；缺省使用当前选中天体，指定 `targetKey` 时记录该计划目标。打开时会先在星图选中目标并立即创建草稿条目（采集时刻/地点/J2000 坐标），保存只更新星等/备注；取消（或关闭 sheet）会删除草稿并回滚自动加入的计划目标。自动化测试若直接结束，需用 `deleteObservationEntry` 清理残留草稿，或通过 `obs-record-cancel` / `obs-records-record-cancel` 点击取消。
+- `openObservationEditForm [listId|]entryId`：打开观测记录页并弹出该条目的编辑表单；listId 缺省为默认列表。
 - `getObservingPlannerState`：返回计划、活动列表、目标摘要、列表摘要与当前列表条目。
 - `getObservationPlans` / `createObservationPlan` / `updateObservationPlan` / `deleteObservationPlan` / `setActiveObservationPlan`：多计划与 active 计划。
 - `getObservationLists` / `createObservationList` / `renameObservationList` / `deleteObservationList`：多记录列表。
@@ -15,7 +17,7 @@
 - `migrateLegacyObservingRecords`：读取旧 Preferences 负载，迁移计划目标与历史记录；幂等。
 - `applyObserverLocation name|lat|lon|alt`：经 `LocationController` 应用观测地点（同步位置面板状态并持久化），供自动化恢复测试前的观测点。
 - `exportObservingShareCard [listId]`：按观测记录列表（缺省为默认列表）渲染 1080×2160 PNG 到 `cacheDir/observing-share/observing-share.png`（不弹分享面板），PNG 内嵌 keyword `stellarium-observing` 的完整 `.sol`；回包 `{ok, requestId, path, bytes, embeddedBytes}`，无观测条目或渲染失败返回 `ok:false/error`。冷启动后立即导出可能等待引擎/天图，建议 `--timeout 60000`；宿主 35s 看门狗，QAbility 轮询 40s。
-- 导入入口（观测记录页「导入」菜单）：`从文件导入` 选择 `.sol/.ol/旧 .json`，或 `从分享图导入` 从相册选择 PNG 并按 keyword `stellarium-observing` 读取完整 `.sol`；随后选择合并策略（追加 / 替换 / 副本）。聊天软件压缩或截图会丢失 PNG 数据块，此时提示改用原图或二维码。v2 观测记录分享链接（App Linking `?d=`）导入为独立 `shared-*` 列表并保留观测时间/模拟标记。
+- 导入入口（观测记录页「导入」菜单）：`从文件导入` 选择 `.sol/.ol/旧 .json`，或 `从分享图导入` 从相册选择 PNG 并按 keyword `stellarium-observing` 读取完整 `.sol`；随后选择合并策略（追加 / 替换 / 副本）。聊天软件压缩或截图会丢失 PNG 数据块，此时提示改用原图或二维码。v2 观测记录分享链接（App Linking `?d=`）导入前会弹出“导入方式”选择：导入为观测记录时写入独立 `shared-*` 列表并保留观测时间/模拟标记；导入为观测计划时把目标加入当前 active 计划并自动去重。
 - 旧 Preferences `observingList` 只在启动迁移时读取；迁移规则见 `specs/OBSERVING-LIST-RECORD-SHARE.md` §11。
 
 桥命令：

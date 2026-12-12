@@ -3,16 +3,21 @@ import { I18n } from '../../pages/I18n'
 import { panelFontSize } from '../../common/ui/UiTypography'
 import { DEFAULT_SLOTS, ThemeSlots, slotsFromTheme } from '../../state/StellariumTheme'
 import { ObservationLogStore } from '../../state/ObservationLogStore'
-import { ObservationLogEntry, ObservationLogList } from '../../common/types/StellariumTypes'
+import {
+  ObservationLogEntry, ObservationLogList, ObservationPlanTargetInput
+} from '../../common/types/StellariumTypes'
 import {
   observationPlanDisplayName,
-  observationPlanJdText,
-  observationPlanLocationName
+  observationPlanEntryLocationName,
+  observationPlanJdText
 } from '../../common/derive/observingPlan'
+import {
+  groupObservationEntries, ObservationShareGroup
+} from '../../common/derive/observationShare'
 import { UI_RADIUS_CONTROL } from '../../common/ui/UiTokens'
 import {
-  MODAL_BUTTON_HEIGHT, MODAL_CARD_PADDING, MODAL_HEIGHT_FORM, MODAL_MAX_WIDTH, MODAL_WIDTH_COMPACT,
-  MODAL_WIDTH_FORM, ModalCardModifier, ModalDialogHeader, ModalScrim,
+  MODAL_BUTTON_HEIGHT, MODAL_CARD_PADDING, MODAL_HEIGHT_FORM, MODAL_MAX_WIDTH,
+  MODAL_WIDTH_COMPACT, MODAL_WIDTH_FORM, ModalCardModifier, ModalDialogHeader, ModalScrim,
   modalButtonBackground, modalButtonTextColor
 } from '../../common/ui/ModalDialog'
 
@@ -30,34 +35,32 @@ export struct ObservingRecordsTab {
   @State private importMenuOpen: boolean = false
   @State private shareOpen: boolean = false
   @State private shareEmbedFull: boolean = true
+  @State private shareHeroKey: string = ''
+  @State private shareHeroListHeight: number = 0
   @State private listDialogOpen: boolean = false
   @State private listDialogMode: string = 'create'
   @State private listNameDraft: string = ''
   @State private listDescriptionDraft: string = ''
   @State private listError: string = ''
   @State private entryMenuId: string = ''
-  @State private editEntryId: string = ''
-  @State private editMagnitude: string = ''
-  @State private editNotes: string = ''
-  @State private editError: string = ''
-  @State private recordOpen: boolean = false
-  @State private recordMagnitude: string = ''
-  @State private recordNotes: string = ''
-  @State private recordError: string = ''
 
   onLoadEntries: (listId: string) => void = () => {}
   onCreateList: (name: string, description: string) => boolean = () => false
   onRenameList: (id: string, name: string, description: string) => boolean = () => false
   onDeleteList: (id: string) => void = () => {}
-  onRecordCurrent: (listId: string, magnitude: string, notes: string) => boolean = () => false
-  onUpdateEntry: (listId: string, entryId: string, notes: string, magnitude: string) => boolean = () => false
+  onBeginRecord: (target: ObservationPlanTargetInput, listId: string) => void =
+    (target: ObservationPlanTargetInput, listId: string) => {}
+  onOpenEntryEdit: (entry: ObservationLogEntry, listId: string) => void =
+    (entry: ObservationLogEntry, listId: string) => {}
+  onFocusTarget: (designation: string) => void = (designation: string) => {}
+  currentTargetOf: () => ObservationPlanTargetInput | null = () => null
   onDeleteEntry: (listId: string, entryId: string) => void = () => {}
   onImportFile: () => void = () => {}
   onImportImage: () => void = () => {}
   onExportCurrent: (listId: string) => void = () => {}
   onExportAll: () => void = () => {}
-  onShare: (listId: string, embedFull: boolean, saveOnly: boolean) => void =
-    (listId: string, embedFull: boolean, saveOnly: boolean) => {}
+  onShare: (listId: string, embedFull: boolean, saveOnly: boolean, heroKey: string) => void =
+    (listId: string, embedFull: boolean, saveOnly: boolean, heroKey: string) => {}
 
   onWillApplyTheme(theme: Theme): void { this.c = slotsFromTheme(theme) }
 
@@ -94,8 +97,7 @@ export struct ObservingRecordsTab {
   }
 
   private entryLocation(entry: ObservationLogEntry): string {
-    if (entry.locationName.length > 0) return entry.locationName
-    return observationPlanLocationName(entry.location)
+    return observationPlanEntryLocationName(entry)
   }
 
   private selectList(id: string): void {
@@ -150,41 +152,50 @@ export struct ObservingRecordsTab {
   }
 
   private openRecord(): void {
-    this.recordMagnitude = ''
-    this.recordNotes = ''
-    this.recordError = ''
-    this.recordOpen = true
-  }
-
-  private submitRecord(): void {
-    const listId = this.currentListId()
-    if (listId.length === 0) {
-      this.recordError = I18n.t('obs_record_no_list')
+    const target = this.currentTargetOf()
+    if (target === null) {
+      AlertDialog.show({
+        title: I18n.t('obs_record_title'),
+        message: I18n.t('obs_records_select_target'),
+        primaryButton: { value: I18n.t('ok'), action: () => {} }
+      })
       return
     }
-    if (!this.onRecordCurrent(listId, this.recordMagnitude.trim(), this.recordNotes.trim())) {
-      this.recordError = I18n.t('obs_record_save_failed')
-      return
-    }
-    this.recordOpen = false
+    this.onBeginRecord(target, this.currentListId())
   }
 
   private openEntryEdit(entry: ObservationLogEntry): void {
     this.entryMenuId = ''
-    this.editEntryId = entry.entryId
-    this.editMagnitude = entry.magnitude
-    this.editNotes = entry.notes
-    this.editError = ''
+    this.onOpenEntryEdit(entry, this.currentListId())
   }
 
-  private submitEntryEdit(): void {
-    if (this.editEntryId.length === 0) return
-    if (!this.onUpdateEntry(this.currentListId(), this.editEntryId,
-      this.editNotes.trim(), this.editMagnitude.trim())) {
-      this.editError = I18n.t('obs_record_save_failed')
-      return
+  private shareGroups(): ObservationShareGroup[] {
+    return groupObservationEntries(this.logStore.newestFirst())
+  }
+
+  private shareHeroMeta(group: ObservationShareGroup): string {
+    const parts: string[] = []
+    const meta = this.entryMeta(group.latest)
+    if (meta.length > 0) parts.push(meta)
+    if (group.count > 1) {
+      parts.push(I18n.format('obs_share_target_count', [group.count.toString()]))
     }
-    this.editEntryId = ''
+    return parts.join(' · ')
+  }
+
+  // 目标较少时让每行分摊列表高度，从上到下填满弹窗中部；目标较多时保持可读高度并滚动。
+  private shareHeroRowHeight(): number {
+    const count = this.shareGroups().length
+    if (count <= 0 || this.shareHeroListHeight <= 0) return 64
+    const available = (this.shareHeroListHeight - (count - 1) * 4) / count
+    return Math.max(56, Math.min(96, available))
+  }
+
+  // 分享弹窗打开时默认选最近观测的目标；用户可在弹窗内切换主目标。
+  private openShareDialog(): void {
+    const groups = this.shareGroups()
+    this.shareHeroKey = groups.length > 0 ? groups[0].key : ''
+    this.shareOpen = true
   }
 
   private confirmDeleteEntry(entry: ObservationLogEntry): void {
@@ -220,28 +231,23 @@ export struct ObservingRecordsTab {
             }, (list: ObservationLogList) => list.id)
           }.padding({ left: 4, right: 4 })
         }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).layoutWeight(1)
-        Button('+')
-          .fontSize(16).fontColor(this.c.onAccent).backgroundColor(this.c.accent)
-          .borderRadius(UI_RADIUS_CONTROL).height(32).width(34)
+        Button(I18n.t('obs_records_new_short'))
+          .fontSize(11).fontColor(this.c.onAccent).backgroundColor(this.c.accent)
+          .borderRadius(UI_RADIUS_CONTROL).height(30).padding({ left: 10, right: 10 })
           .id('obs-records-list-new')
           .onClick(() => { this.openListDialog('create') })
-        Button('···')
-          .fontSize(14).fontColor(this.c.sub).backgroundColor(this.c.bg)
-          .borderRadius(UI_RADIUS_CONTROL).height(32).width(34)
-          .id('obs-records-list-menu')
-          .onClick(() => { this.listMenuOpen = !this.listMenuOpen })
       }.width('100%')
       if (this.listMenuOpen) {
         Row({ space: 6 }) {
           Text(I18n.t('obs_records_rename_list'))
-            .fontSize(12).fontColor(this.c.text).backgroundColor(this.c.softStrong)
-            .borderRadius(UI_RADIUS_CONTROL).height(32).padding({ left: 12, right: 12 })
+            .fontSize(11).fontColor(this.c.text).backgroundColor(this.c.softStrong)
+            .borderRadius(UI_RADIUS_CONTROL).height(30).padding({ left: 10, right: 10 })
             .id('obs-records-list-rename')
             .onClick(() => { this.openListDialog('rename') })
           if (this.logStore.lists.length > 1) {
             Text(I18n.t('obs_records_delete_list'))
-              .fontSize(12).fontColor(this.c.errorText).backgroundColor(this.c.softStrong)
-              .borderRadius(UI_RADIUS_CONTROL).height(32).padding({ left: 12, right: 12 })
+              .fontSize(11).fontColor(this.c.errorText).backgroundColor(this.c.softStrong)
+              .borderRadius(UI_RADIUS_CONTROL).height(30).padding({ left: 10, right: 10 })
               .id('obs-records-list-delete')
               .onClick(() => { this.confirmDeleteList() })
           }
@@ -249,15 +255,14 @@ export struct ObservingRecordsTab {
         }.width('100%').padding({ left: 4, right: 4 })
       }
       Row({ space: 6 }) {
-        Button(I18n.t('obs_records_record_current'))
-          .fontSize(11).fontColor(this.c.onAccent).backgroundColor(this.c.accent)
-          .borderRadius(UI_RADIUS_CONTROL).height(32).padding({ left: 12, right: 12 })
+        Button(I18n.t('obs_records_record_short'))
+          .fontSize(12).fontColor(this.c.onAccent).backgroundColor(this.c.accent)
+          .borderRadius(UI_RADIUS_CONTROL).height(34).padding({ left: 14, right: 14 }).layoutWeight(1)
           .id('obs-records-record-current')
           .onClick(() => { this.openRecord() })
-        Text('').layoutWeight(1)
         Button(I18n.t('obs_records_import'))
           .fontSize(11).fontColor(this.c.accent).backgroundColor(this.c.softStrong)
-          .borderRadius(UI_RADIUS_CONTROL).height(32).padding({ left: 10, right: 10 })
+          .borderRadius(UI_RADIUS_CONTROL).height(34).padding({ left: 9, right: 9 })
           .id('obs-records-import')
           .onClick(() => {
             this.exportMenuOpen = false
@@ -265,12 +270,17 @@ export struct ObservingRecordsTab {
           })
         Button(I18n.t('obs_records_export'))
           .fontSize(11).fontColor(this.c.accent).backgroundColor(this.c.softStrong)
-          .borderRadius(UI_RADIUS_CONTROL).height(32).padding({ left: 10, right: 10 })
+          .borderRadius(UI_RADIUS_CONTROL).height(34).padding({ left: 9, right: 9 })
           .id('obs-records-export')
           .onClick(() => {
             this.importMenuOpen = false
             this.exportMenuOpen = !this.exportMenuOpen
           })
+        Button(I18n.t('obs_records_manage'))
+          .fontSize(11).fontColor(this.c.sub).backgroundColor(this.c.softStrong)
+          .borderRadius(UI_RADIUS_CONTROL).height(34).padding({ left: 9, right: 9 })
+          .id('obs-records-list-menu')
+          .onClick(() => { this.listMenuOpen = !this.listMenuOpen })
       }.width('100%').padding({ left: 4, right: 4 })
       if (this.importMenuOpen) {
         Column({ space: 2 }) {
@@ -321,56 +331,78 @@ export struct ObservingRecordsTab {
             .id('obs-records-share')
             .onClick(() => {
               this.exportMenuOpen = false
-              this.shareOpen = true
+              this.openShareDialog()
             })
         }.width('100%').padding({ left: 4, right: 4 })
       }
     }.width('100%')
   }
 
+  private entryTimeShort(entry: ObservationLogEntry): string {
+    const time = entry.localTime.length > 0 ? entry.localTime : observationPlanJdText(entry.jd)
+    return time + (entry.timeMode === 'simulated' ? ' · ' + I18n.t('obs_time_simulated_short') : '')
+  }
+
+  private entrySecondary(entry: ObservationLogEntry): string {
+    const parts: string[] = []
+    const meta = this.entryMeta(entry)
+    if (meta.length > 0) parts.push(meta)
+    const location = this.entryLocation(entry)
+    if (location.length > 0) parts.push(location)
+    return parts.join(' · ')
+  }
+
   @Builder
   private entryCard(entry: ObservationLogEntry, index: number) {
-    Column({ space: 4 }) {
+    Column({ space: 2 }) {
       Row({ space: 6 }) {
-        Text(this.entryName(entry))
-          .fontSize(panelFontSize(14, this.readableUi)).fontColor(this.c.text)
-          .fontWeight(FontWeight.Medium).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
-        Text('···')
-          .fontSize(14).fontColor(this.c.sub).width(28).height(28).textAlign(TextAlign.Center)
-          .id('obs-records-row-menu-' + index.toString())
-          .onClick(() => { this.entryMenuId = this.entryMenuId === entry.entryId ? '' : entry.entryId })
+        Column({ space: 2 }) {
+          Row({ space: 6 }) {
+            Text(this.entryName(entry))
+              .fontSize(panelFontSize(14, this.readableUi)).fontColor(this.c.text)
+              .fontWeight(FontWeight.Medium).maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+            if (this.entryTimeShort(entry).length > 0) {
+              Text(this.entryTimeShort(entry))
+                .fontSize(panelFontSize(10, this.readableUi)).fontColor(this.c.accent).maxLines(1)
+            }
+          }.width('100%')
+          if (this.entrySecondary(entry).length > 0) {
+            Text(this.entrySecondary(entry))
+              .fontSize(panelFontSize(10, this.readableUi)).fontColor(this.c.sub)
+              .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
+          }
+          if (entry.notes.length > 0) {
+            Text(entry.notes).fontSize(panelFontSize(10, this.readableUi)).fontColor(this.c.sub)
+              .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
+          }
+        }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+        .onClick(() => { this.onFocusTarget(entry.designation) })
+        Stack() {
+          SymbolGlyph($r('sys.symbol.more'))
+            .fontSize(18)
+            .fontColor([this.c.sub])
+        }
+        .width(26).height(26)
+        .id('obs-records-row-menu-' + index.toString())
+        .onClick(() => { this.entryMenuId = this.entryMenuId === entry.entryId ? '' : entry.entryId })
       }.width('100%')
-      Text(this.entryMeta(entry))
-        .fontSize(panelFontSize(11, this.readableUi)).fontColor(this.c.sub)
-        .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-      Text((entry.localTime.length > 0 ? entry.localTime : observationPlanJdText(entry.jd)) +
-        (entry.localTime.length > 0 && entry.timeZone.length > 0 ? ' · ' + entry.timeZone : '') +
-        (entry.timeMode === 'simulated' ? ' · ' + I18n.t('obs_time_simulated_short') : ''))
-        .fontSize(10).fontColor(this.c.sub).maxLines(1)
-      if (this.entryLocation(entry).length > 0) {
-        Text(this.entryLocation(entry)).fontSize(10).fontColor(this.c.sub).maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-      }
-      if (entry.notes.length > 0) {
-        Text(entry.notes).fontSize(10).fontColor(this.c.sub).maxLines(2)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-      }
       if (this.entryMenuId === entry.entryId) {
         Row({ space: 6 }) {
           Text(I18n.t('obs_records_edit_title'))
             .fontSize(11).fontColor(this.c.text).backgroundColor(this.c.softStrong)
-            .borderRadius(UI_RADIUS_CONTROL).height(30).padding({ left: 10, right: 10 })
+            .borderRadius(UI_RADIUS_CONTROL).height(28).padding({ left: 10, right: 10 })
             .id('obs-records-rowmenu-edit-' + index.toString())
             .onClick(() => { this.openEntryEdit(entry) })
           Text(I18n.t('observing_remove'))
             .fontSize(11).fontColor(this.c.errorText).backgroundColor(this.c.softStrong)
-            .borderRadius(UI_RADIUS_CONTROL).height(30).padding({ left: 10, right: 10 })
+            .borderRadius(UI_RADIUS_CONTROL).height(28).padding({ left: 10, right: 10 })
             .id('obs-records-rowmenu-delete-' + index.toString())
             .onClick(() => { this.confirmDeleteEntry(entry) })
           Text('').layoutWeight(1)
         }.width('100%')
       }
-    }.width('100%').padding(10)
+    }.width('100%').padding({ left: 10, right: 8, top: 7, bottom: 7 })
     .backgroundColor(this.c.bg)
     .border({ width: 1, color: this.c.border })
     .borderRadius(UI_RADIUS_CONTROL)
@@ -418,88 +450,6 @@ export struct ObservingRecordsTab {
   }
 
   @Builder
-  private recordDialog() {
-    Column({ space: 10 }) {
-      ModalDialogHeader({
-        title: I18n.t('obs_records_record_current'),
-        subtitle: this.currentList() !== null ? this.currentList()!.name : '',
-        onClose: () => { this.recordOpen = false }
-      })
-      Text(I18n.t('obs_record_auto_hint')).fontSize(11).fontColor(this.c.sub).width('100%')
-      TextInput({ text: this.recordMagnitude, placeholder: I18n.t('obs_record_magnitude') })
-        .width('100%').height(40).fontSize(13).fontColor(this.c.text)
-        .backgroundColor(this.c.softStrong).borderRadius(UI_RADIUS_CONTROL).maxLength(8)
-        .onChange((value: string) => { this.recordMagnitude = value })
-        .id('obs-records-record-magnitude')
-      TextArea({ text: this.recordNotes, placeholder: I18n.t('obs_record_notes') })
-        .width('100%').height(88).fontSize(13).fontColor(this.c.text)
-        .backgroundColor(this.c.softStrong).borderRadius(UI_RADIUS_CONTROL).maxLength(500)
-        .onChange((value: string) => { this.recordNotes = value })
-        .id('obs-records-record-notes')
-      if (this.recordError.length > 0) {
-        Text(this.recordError).fontSize(11).fontColor(this.c.errorText).width('100%')
-      }
-      Row({ space: 10 }) {
-        Button(I18n.t('cancel'))
-          .fontSize(13).fontColor(modalButtonTextColor(this.c, 'secondary'))
-          .backgroundColor(modalButtonBackground(this.c, 'secondary'))
-          .borderRadius(UI_RADIUS_CONTROL).height(MODAL_BUTTON_HEIGHT).layoutWeight(1)
-          .id('obs-records-record-cancel')
-          .onClick(() => { this.recordOpen = false })
-        Button(I18n.t('obs_plan_save'))
-          .fontSize(13).fontColor(modalButtonTextColor(this.c, 'primary'))
-          .backgroundColor(modalButtonBackground(this.c, 'primary'))
-          .borderRadius(UI_RADIUS_CONTROL).height(MODAL_BUTTON_HEIGHT).layoutWeight(1)
-          .id('obs-records-record-save')
-          .onClick(() => { this.submitRecord() })
-      }.width('100%')
-    }
-    .attributeModifier(new ModalCardModifier(this.c.isNight, MODAL_WIDTH_FORM, MODAL_CARD_PADDING,
-      MODAL_MAX_WIDTH, MODAL_HEIGHT_FORM, this.c.border))
-    .onClick(() => {})
-  }
-
-  @Builder
-  private entryEditDialog() {
-    Column({ space: 10 }) {
-      ModalDialogHeader({
-        title: I18n.t('obs_records_edit_title'),
-        onClose: () => { this.editEntryId = '' }
-      })
-      TextInput({ text: this.editMagnitude, placeholder: I18n.t('obs_record_magnitude') })
-        .width('100%').height(40).fontSize(13).fontColor(this.c.text)
-        .backgroundColor(this.c.softStrong).borderRadius(UI_RADIUS_CONTROL).maxLength(8)
-        .onChange((value: string) => { this.editMagnitude = value })
-        .id('obs-records-edit-magnitude')
-      TextArea({ text: this.editNotes, placeholder: I18n.t('obs_record_notes') })
-        .width('100%').height(96).fontSize(13).fontColor(this.c.text)
-        .backgroundColor(this.c.softStrong).borderRadius(UI_RADIUS_CONTROL).maxLength(500)
-        .onChange((value: string) => { this.editNotes = value })
-        .id('obs-records-edit-notes')
-      if (this.editError.length > 0) {
-        Text(this.editError).fontSize(11).fontColor(this.c.errorText).width('100%')
-      }
-      Row({ space: 10 }) {
-        Button(I18n.t('cancel'))
-          .fontSize(13).fontColor(modalButtonTextColor(this.c, 'secondary'))
-          .backgroundColor(modalButtonBackground(this.c, 'secondary'))
-          .borderRadius(UI_RADIUS_CONTROL).height(MODAL_BUTTON_HEIGHT).layoutWeight(1)
-          .id('obs-records-edit-cancel')
-          .onClick(() => { this.editEntryId = '' })
-        Button(I18n.t('obs_plan_save'))
-          .fontSize(13).fontColor(modalButtonTextColor(this.c, 'primary'))
-          .backgroundColor(modalButtonBackground(this.c, 'primary'))
-          .borderRadius(UI_RADIUS_CONTROL).height(MODAL_BUTTON_HEIGHT).layoutWeight(1)
-          .id('obs-records-edit-save')
-          .onClick(() => { this.submitEntryEdit() })
-      }.width('100%')
-    }
-    .attributeModifier(new ModalCardModifier(this.c.isNight, MODAL_WIDTH_FORM, MODAL_CARD_PADDING,
-      MODAL_MAX_WIDTH, MODAL_HEIGHT_FORM, this.c.border))
-    .onClick(() => {})
-  }
-
-  @Builder
   private shareDialog() {
     Column({ space: 10 }) {
       ModalDialogHeader({
@@ -507,10 +457,70 @@ export struct ObservingRecordsTab {
         subtitle: this.currentList() !== null ? this.currentList()!.name : '',
         onClose: () => { this.shareOpen = false }
       })
+      // 分享图/二维码的主目标：纵向列表填满弹窗中部空白，默认最近观测目标。
+      if (this.shareGroups().length > 0) {
+        Text(I18n.t('obs_records_share_hero')).fontSize(11).fontColor(this.c.sub).width('100%')
+        List({ space: 4 }) {
+          ForEach(this.shareGroups(), (group: ObservationShareGroup, index: number) => {
+            ListItem() {
+              Row({ space: 8 }) {
+                Column({ space: 2 }) {
+                  Text(group.displayName)
+                    .fontSize(13)
+                    .fontColor(this.shareHeroKey === group.key ? this.c.onAccent : this.c.text)
+                    .fontWeight(FontWeight.Medium)
+                    .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .width('100%')
+                  Text(this.shareHeroMeta(group))
+                    .fontSize(10)
+                    .fontColor(this.shareHeroKey === group.key ? this.c.onAccent : this.c.sub)
+                    .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .width('100%')
+                }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+                if (this.entryTimeShort(group.latest).length > 0) {
+                  Text(this.entryTimeShort(group.latest))
+                    .fontSize(10)
+                    .fontColor(this.shareHeroKey === group.key ? this.c.onAccent : this.c.accent)
+                    .maxLines(1)
+                }
+                if (this.shareHeroKey === group.key) {
+                  Text('✓')
+                    .fontSize(13)
+                    .fontColor(this.c.onAccent)
+                }
+              }
+              .width('100%')
+              .height(this.shareHeroRowHeight())
+              .padding({ left: 10, right: 10, top: 8, bottom: 8 })
+              .backgroundColor(this.shareHeroKey === group.key ? this.c.accent : this.c.bg)
+              .border({
+                width: 1,
+                color: this.shareHeroKey === group.key ? this.c.accent : this.c.border
+              })
+              .borderRadius(UI_RADIUS_CONTROL)
+              .onClick(() => { this.shareHeroKey = group.key })
+              .id('obs-records-share-hero-' + index.toString())
+            }
+          }, (group: ObservationShareGroup) => group.key)
+        }
+        .layoutWeight(1)
+        .width('100%')
+        .scrollBar(BarState.Auto)
+        .onAreaChange((_oldArea: Area, newArea: Area) => {
+          const height = Number(newArea.height)
+          if (Number.isFinite(height) && height > 0 &&
+            Math.abs(height - this.shareHeroListHeight) > 1) {
+            this.shareHeroListHeight = height
+          }
+        })
+      }
       Row({ space: 10 }) {
         Column({ space: 3 }) {
           Text(I18n.t('obs_records_share_embed')).fontSize(13).fontColor(this.c.text).width('100%')
-          Text(I18n.t('obs_records_share_embed_hint')).fontSize(10).fontColor(this.c.sub).width('100%')
+          // 开启时说明 .ol 会写入图片、可从图片离线导入；关闭时明确不嵌入列表。
+          Text(I18n.t(this.shareEmbedFull
+            ? 'obs_records_share_embed_hint' : 'obs_records_share_embed_off_hint'))
+            .fontSize(10).fontColor(this.c.sub).width('100%')
         }.layoutWeight(1).alignItems(HorizontalAlign.Start)
         Toggle({ type: ToggleType.Switch, isOn: this.shareEmbedFull })
           .id('obs-records-share-embed')
@@ -533,7 +543,7 @@ export struct ObservingRecordsTab {
           .onClick(() => {
             const listId = this.currentListId()
             this.shareOpen = false
-            this.onShare(listId, this.shareEmbedFull, true)
+            this.onShare(listId, this.shareEmbedFull, true, this.shareHeroKey)
           })
         Button(I18n.t('obs_records_share'))
           .fontSize(12).fontColor(modalButtonTextColor(this.c, 'primary'))
@@ -543,7 +553,7 @@ export struct ObservingRecordsTab {
           .onClick(() => {
             const listId = this.currentListId()
             this.shareOpen = false
-            this.onShare(listId, this.shareEmbedFull, false)
+            this.onShare(listId, this.shareEmbedFull, false, this.shareHeroKey)
           })
       }.width('100%')
     }
@@ -558,15 +568,11 @@ export struct ObservingRecordsTab {
       ModalScrim({
         onDismiss: () => {
           this.listDialogOpen = false
-          this.recordOpen = false
-          this.editEntryId = ''
           this.shareOpen = false
         }
       })
       if (this.listDialogOpen) this.listDialog()
-      else if (this.recordOpen) this.recordDialog()
       else if (this.shareOpen) this.shareDialog()
-      else if (this.editEntryId.length > 0) this.entryEditDialog()
     }.width('100%').height('100%')
   }
 
@@ -586,18 +592,18 @@ export struct ObservingRecordsTab {
             .onClick(() => { this.openRecord() })
         }.width('100%').padding({ top: 20, bottom: 20 })
       } else {
+        // key 带地点名：历史“当前位置”被回填为具体地点后，即使 entryId/顺序不变，
+        // ArkUI 也会重建该行，而不是复用旧 key 的文本。
         ForEach(this.logStore.newestFirst(), (entry: ObservationLogEntry, index: number) => {
           this.entryCard(entry, index)
-        }, (entry: ObservationLogEntry, index: number) => entry.entryId + '/' + index.toString())
+        }, (entry: ObservationLogEntry, index: number) =>
+          entry.entryId + '/' + index.toString() + '/' + observationPlanEntryLocationName(entry))
       }
     }.width('100%').padding({ left: 4, right: 4 })
-    .bindContentCover(this.listDialogOpen || this.recordOpen || this.shareOpen ||
-      this.editEntryId.length > 0, this.editorCover, {
+    .bindContentCover(this.listDialogOpen || this.shareOpen, this.editorCover, {
       onDisappear: () => {
         this.listDialogOpen = false
-        this.recordOpen = false
         this.shareOpen = false
-        this.editEntryId = ''
       }
     })
   }

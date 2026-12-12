@@ -72,7 +72,6 @@ assert.doesNotMatch(observing, /obs-tab-list|resolveObservingDisplayName/);
 assert.match(observing, /obs-tab-records/);
 assert.match(panel('observing/ObservingPlanTab.ets'), /panelFontSize\(14, this\.readableUi\)/);
 assert.match(panel('observing/ObservingRecordsTab.ets'), /panelFontSize\(14, this\.readableUi\)/);
-assert.match(observing, /I18n\.t\('observing_list_saved'\)\)\.fontSize\(10\)/);
 assert.match(observing, /I18n\.t\('observing_refresh'\)\)\.fontSize\(10\)/);
 assert.match(panel('telescope/OcularGeneralTab.ets'), /sliderCard\(I18n\.t\('ocular_mask_opacity'\)/);
 assert.match(panel('telescope/OcularGeneralTab.ets'), /Text\(label\)\.fontSize\(panelFontSize\(12, this\.readableUi\)\)/);

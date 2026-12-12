@@ -160,6 +160,19 @@ test('plan helpers normalize identity, location line and JD text', () => {
   assert.match(m.observationPlanJdText(2461383.155495706), /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/)
 })
 
+test('legacy entries without locationName fall back to the location line', () => {
+  const legacy = entry()
+  delete legacy.locationName
+  assert.equal(m.observationPlanEntryLocationName(legacy), 'A')
+  assert.equal(m.observationPlanEntryLocationName(entry({ locationName: '', location: '' })), '')
+})
+
+test('appendObservationEntry labels a 1x near-now clock as live', () => {
+  const source = readFileSync(new URL('plugins/ObservingPlanner/src/ObservingPlanner.cpp', root), 'utf8')
+  assert.match(source, /getRealTimeSpeed\(\)/)
+  assert.match(source, /60\.0 \/ 86400\.0/)
+})
+
 test('controller forwards export content and migration payload', () => {
   const plans = new m.ObservationPlanStore()
   const logs = new m.ObservationLogStore()
@@ -183,4 +196,16 @@ test('controller forwards export content and migration payload', () => {
   assert.equal(migrated.migrated, true)
   const migrationCall = port.calls.find((call) => call.name === 'migrateLegacyObservingRecords')
   assert.equal(JSON.parse(migrationCall.payload).legacy, '{"version":1,"records":[]}')
+})
+
+test('replaces only the location name field of a StelLocation line', () => {
+  const line = '当前位置\t\t\tX\t18960\t22.578781N\t114.096230E\t43\t0.0066\tAsia/Shanghai\tEarth\t'
+  const repaired = m.replaceObservationLocationName(line, '清水河街道')
+  const fields = repaired.split('\t')
+  assert.equal(fields[0], '清水河街道')
+  assert.equal(fields[5], '22.578781N')
+  assert.equal(fields[6], '114.096230E')
+  assert.equal(fields[9], 'Asia/Shanghai')
+  assert.equal(m.replaceObservationLocationName(line, '   '), line)
+  assert.equal(m.replaceObservationLocationName('', 'x'), '')
 })

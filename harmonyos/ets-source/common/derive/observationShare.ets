@@ -44,6 +44,7 @@ export interface ObservationShareLabels {
   summary: (targets: number, entries: number) => string
   count: (count: number) => string
   typeLabel: (entry: ObservationLogEntry) => string
+  locationName: (entry: ObservationLogEntry) => string
   magnitude: (value: string) => string
   moreRows: (count: number) => string
 }
@@ -149,6 +150,25 @@ export function groupObservationEntries(entries: ObservationLogEntry[]): Observa
   return groups
 }
 
+// 分享图/二维码的主目标：用户选择的组排到第一位，其余保持最近观测优先。
+export function orderObservationShareGroups(groups: ObservationShareGroup[],
+  heroKey: string): ObservationShareGroup[] {
+  if (heroKey.length === 0 || groups.length < 2) return groups
+  let heroIndex = -1
+  for (let i = 0; i < groups.length; i++) {
+    if (groups[i].key === heroKey) {
+      heroIndex = i
+      break
+    }
+  }
+  if (heroIndex <= 0) return groups
+  const ordered: ObservationShareGroup[] = [groups[heroIndex]]
+  for (let i = 0; i < groups.length; i++) {
+    if (i !== heroIndex) ordered.push(groups[i])
+  }
+  return ordered
+}
+
 // UTC JD → 显式 UTC 文本；localTime 缺失时至少不把设备时区冒充观测地时间。
 export function observationShareTimeText(entry: ObservationLogEntry): string {
   if (entry.localTime.trim().length > 0) return entry.localTime.trim()
@@ -168,17 +188,26 @@ function locationField(fields: string[], index: number): string {
 function parseLocationCoordinate(text: string, positive: string, negative: string): number {
   if (text.length === 0) return NaN
   const head = text.substring(0, 1).toUpperCase()
-  const sign = head === negative ? -1 : (head === positive ? 1 : 1)
-  const numberText = head === positive || head === negative ? text.substring(1) : text
-  const value = Number(numberText)
-  return Number.isFinite(value) ? sign * value : NaN
+  if (head === positive || head === negative) {
+    const value = Number(text.substring(1))
+    if (!Number.isFinite(value)) return NaN
+    return head === negative ? -value : value
+  }
+  const tail = text.substring(text.length - 1).toUpperCase()
+  if (tail === positive || tail === negative) {
+    const value = Number(text.substring(0, text.length - 1))
+    if (!Number.isFinite(value)) return NaN
+    return tail === negative ? -value : value
+  }
+  const value = Number(text)
+  return Number.isFinite(value) ? value : NaN
 }
 
-export function observationShareLocationLine(entry: ObservationLogEntry): string {
+export function observationShareLocationLine(entry: ObservationLogEntry, displayName: string = ''): string {
   const fields = entry.location.split('\t')
-  const name = entry.locationName.trim().length > 0
-    ? entry.locationName.trim()
-    : locationField(fields, 0)
+  const name = displayName.trim().length > 0
+    ? displayName.trim()
+    : (entry.locationName.trim().length > 0 ? entry.locationName.trim() : locationField(fields, 0))
   const parts: string[] = []
   if (name.length > 0) parts.push(name)
   if (entry.planet.trim().length > 0 && entry.planet.trim().toLowerCase() !== 'earth') {
@@ -194,8 +223,8 @@ export function observationShareLocationLine(entry: ObservationLogEntry): string
 }
 
 export function buildObservationShareView(entries: ObservationLogEntry[],
-  labels: ObservationShareLabels): ObservationShareView | null {
-  const groups = groupObservationEntries(entries)
+  labels: ObservationShareLabels, heroKey: string = ''): ObservationShareView | null {
+  const groups = orderObservationShareGroups(groupObservationEntries(entries), heroKey)
   if (groups.length === 0) return null
   const hero = groups[0]
   const heroEntry = hero.latest
@@ -230,7 +259,7 @@ export function buildObservationShareView(entries: ObservationLogEntry[],
       (isSimulated(heroEntry) ? labels.simulatedSuffix : labels.loggedSuffix),
     heroMetaText: heroMeta.join(' · '),
     summaryText: labels.summary(groups.length, entries.length),
-    locationLine: observationShareLocationLine(heroEntry),
+    locationLine: observationShareLocationLine(heroEntry, labels.locationName(heroEntry)),
     rows: rows,
     overflowText: groups.length > 1 + OBSERVATION_SHARE_MAX_ROWS
       ? labels.moreRows(groups.length - 1 - OBSERVATION_SHARE_MAX_ROWS)
@@ -259,7 +288,9 @@ export function observationShareRecord(group: ObservationShareGroup): ObservingT
     constellation: group.constellation,
     raHours: group.raHours,
     decDegrees: group.decDegrees,
-    hasManualCoords: Number.isFinite(group.raHours) && Number.isFinite(group.decDegrees),
+    // 只有自定义目标才走手动坐标；普通记录必须让 native 按名称解析目标，
+    // 才能得到行星/深空的真实角直径并做放大取景，而不是 20° 点目标截帧。
+    hasManualCoords: isCustomType(entry.type),
     coordSource: '',
     observedAt: jd > 0 ? Math.round((jd - 2440587.5) * 86400000) : -1,
     observedAtOffsetMinutes: -1,
@@ -304,8 +335,8 @@ function qrContent(listName: string, items: Object[]): string {
 
 // v2 紧凑 App Linking：每目标只带最新一次观测时间（epoch 秒）与模拟标记。
 export function buildObservationQrContent(entries: ObservationLogEntry[], listName: string,
-  byteBudget: number = OBSERVATION_SHARE_QR_BYTE_BUDGET): ObservationShareQrResult {
-  const groups = groupObservationEntries(entries)
+  byteBudget: number = OBSERVATION_SHARE_QR_BYTE_BUDGET, heroKey: string = ''): ObservationShareQrResult {
+  const groups = orderObservationShareGroups(groupObservationEntries(entries), heroKey)
   if (groups.length === 0) return { content: qrContent(listName, []), included: 0, total: 0, truncated: false }
   let included = groups.length
   let content = qrContent(listName, groups.map((group: ObservationShareGroup) => qrItem(group)))

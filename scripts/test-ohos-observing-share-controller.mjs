@@ -49,7 +49,7 @@ function makeModel() {
   return {
     heroDisplayName: '', heroDatetimeText: '', heroMetaText: '', summaryText: '',
     locationLine: '', rows: [], overflowText: '', qrPixelMap: undefined,
-    downloadQrPixelMap: undefined, qrPartialText: '', qrFailed: false,
+    downloadQrPixelMap: undefined, qrPartialText: '', qrFailed: false, embedsRecords: false,
     backgroundPixelMap: undefined, useFallbackResource: false, useGradient: false,
   }
 }
@@ -101,6 +101,7 @@ function makeHooks(overrides = {}) {
   return {
     states, mounted, hints,
     displayName: (record) => record.displayName.length > 0 ? record.displayName : record.englishName,
+    resolveLocationName: (entry, onDone) => onDone(entry.locationName),
     resolveLocation: (onDone) => onDone({
       source: 'named', name: '南京', countyName: '', latitude: 32.06, longitude: 118.78,
       altitude: 12, planet: 'Earth',
@@ -170,6 +171,24 @@ test('QR quiet zone follows the detected module count', () => {
   assert.equal(m.qrQuietZonePx(292, 0, 146), Math.ceil(4 * 146 / 21))
 })
 
+test('QR render plan uses an integer module grid with enough quiet zone', () => {
+  assert.equal(m.qrVersionModuleCount(93), 93)
+  assert.equal(m.qrVersionModuleCount(92), 93)
+  assert.equal(m.qrVersionModuleCount(0), 0)
+  const plan93 = m.qrRenderPlan(93, 292, 14)
+  assert.equal(plan93.modules, 93)
+  assert.equal(plan93.modulePx, 3)
+  assert.equal(plan93.symbolPx, 279)
+  assert.equal(plan93.offsetPx, 6)
+  const plan57 = m.qrRenderPlan(57, 292, 14)
+  assert.equal(plan57.modulePx, 4)
+  assert.ok(Math.floor((292 - plan57.symbolPx) / 2) + 14 >= 4 * plan57.modulePx)
+  const plan21 = m.qrRenderPlan(21, 292, 14)
+  assert.ok(plan21.modulePx >= 1)
+  assert.ok(plan21.offsetPx + plan21.symbolPx <= 292)
+  assert.equal(m.qrRenderPlan(0, 292, 14).modules, 0)
+})
+
 test('controller exports a fixed-path PNG and unmounts the card', async () => {
   const port = makePort()
   const hooks = makeHooks()
@@ -184,6 +203,7 @@ test('controller exports a fixed-path PNG and unmounts the card', async () => {
   assert.equal(hooks.states[0].requestId, 'req-1')
   assert.ok(hooks.states[0].path.endsWith('/observing-share.png'))
   assert.equal(hooks.states[0].bytes, 1234)
+  assert.equal(model.embedsRecords, false)
   assert.deepEqual(hooks.mounted, [true, false])
   assert.equal(model.rows.length, 1)
   assert.equal(model.rows[0].key, 'planet|saturn')
@@ -191,6 +211,30 @@ test('controller exports a fixed-path PNG and unmounts the card', async () => {
   assert.equal(port.qrTexts.length, 1)
   assert.ok(port.qrTexts[0].startsWith(m.OBSERVING_SHARE_LINK_BASE + '?d='))
   assert.equal(model.downloadQrPixelMap, undefined)
+})
+
+test('selected hero drives the share card, location lookup and QR order', async () => {
+  let resolvedEntryId = ''
+  const port = makePort()
+  const hooks = makeHooks({
+    resolveLocationName: (entry, onDone) => {
+      resolvedEntryId = entry.entryId
+      onDone('')
+    }
+  })
+  const model = makeModel()
+  const controller = makeController(port, makeCommands(), hooks, model)
+  controller.renderObservationShare({
+    entries: [entryFromLegacy(hero), entryFromLegacy(other)],
+    listName: '我的观测记录', solContent: '', heroKey: 'planet|saturn'
+  }, true, true, 'req-hero')
+  await waitFor(() => hooks.states.length > 0)
+  assert.equal(hooks.states[0].ok, true)
+  assert.equal(model.heroDisplayName, '土星')
+  assert.equal(model.rows[0].key, 'galaxy|andromeda galaxy')
+  assert.equal(resolvedEntryId, entryFromLegacy(other).entryId)
+  const payload = JSON.parse(m.decodeBase64UrlUtf8(port.qrTexts[0].split('d=')[1]))
+  assert.equal(payload.o[0].k, 'planet|saturn')
 })
 
 test('observation share aggregates records, embeds the sol text and uses the v2 QR', async () => {
@@ -203,7 +247,13 @@ test('observation share aggregates records, embeds the sol text and uses the v2 
     },
     readPngText: () => embeddedText,
   })
-  const hooks = makeHooks()
+  let resolvedEntryId = ''
+  const hooks = makeHooks({
+    resolveLocationName: (entry, onDone) => {
+      resolvedEntryId = entry.entryId
+      onDone('北滘镇')
+    }
+  })
   const model = makeModel()
   const controller = makeController(port, makeCommands(), hooks, model)
   const entries = [{
@@ -229,8 +279,12 @@ test('observation share aggregates records, embeds the sol text and uses the v2 
   await waitFor(() => hooks.states.length > 0)
   assert.equal(hooks.states[0].ok, true)
   assert.equal(hooks.states[0].embeddedBytes, '{"observingLists":{}}'.length)
+  assert.equal(hooks.states[0].locationName, '北滘镇')
   assert.equal(embeddedKeyword, 'stellarium-observing')
   assert.equal(embeddedText, '{"observingLists":{}}')
+  assert.equal(model.embedsRecords, true)
+  assert.equal(resolvedEntryId, 'a')
+  assert.match(model.locationLine, /北滘镇/)
   assert.match(model.heroMetaText, /obs_share_target_count/)
   assert.equal(model.summaryText, 'obs_share_records_summary')
   assert.equal(model.rows.length, 0)

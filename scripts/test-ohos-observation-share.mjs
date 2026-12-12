@@ -60,6 +60,7 @@ test('builds a grouped share view with local time, count and location', () => {
     summary: (targets, entries) => `${targets}/${entries}`,
     count: (count) => `x${count}`,
     typeLabel: (e) => e.objtype,
+    locationName: (e) => e.locationName,
     magnitude: (value) => `${value} mag`,
     moreRows: (count) => `+${count}`,
   })
@@ -72,6 +73,31 @@ test('builds a grouped share view with local time, count and location', () => {
   assert.equal(view.rows.length, 1)
   assert.equal(view.rows[0].displayName, '仙女座星系')
   assert.equal(view.rows[0].timeText, '2026-10-01 22:30')
+})
+
+test('selected hero target leads the share view and QR payload', () => {
+  const entries = [
+    entry({ entryId: 'a', jd: 2461002.5 }),
+    entry({ entryId: 'b', designation: 'M 31', name: 'M 31', nameI18n: '仙女座星系',
+      type: 'Galaxy', jd: 2461001.5 }),
+  ]
+  const labels = {
+    simulatedSuffix: 's',
+    loggedSuffix: 'l',
+    summary: (targets, count) => `${targets}/${count}`,
+    count: (count) => `${count}`,
+    typeLabel: (e) => e.objtype,
+    locationName: (e) => e.locationName,
+    magnitude: (value) => value,
+    moreRows: (count) => `${count}`,
+  }
+  const view = m.buildObservationShareView(entries, labels, 'galaxy|m 31')
+  assert.equal(view.heroDisplayName, '仙女座星系')
+  assert.equal(view.rows[0].displayName, '猎户座大星云')
+  const qr = m.buildObservationQrContent(entries, '我的记录', 700, 'galaxy|m 31')
+  const payload = JSON.parse(m.decodeBase64UrlUtf8(qr.content.split('d=')[1]))
+  assert.equal(payload.o[0].k, 'galaxy|m 31')
+  assert.equal(payload.o[1].k, 'nebula|m 42')
 })
 
 test('encodes a v2 QR with target time and simulated flag', () => {
@@ -119,4 +145,41 @@ test('inserts and extracts a UTF-8 iTXt block before IEND', () => {
   assert.equal(m.extractPngText(output, 'stellarium-observing'), text)
   assert.equal(m.extractPngText(output, 'other-keyword'), '')
   assert.equal(m.insertPngText(new Uint8Array([1, 2, 3]), 'k', 'v'), null)
+})
+
+test('QR content stays ASCII and its UTF-8 byte array matches ScanKit byte limits', () => {
+  const entries = [
+    entry({ entryId: 'a' }),
+    entry({ entryId: 'b', designation: 'M 31', name: 'M 31', nameI18n: '仙女座星系', type: 'Galaxy' }),
+    entry({ entryId: 'c', designation: 'Jupiter', name: 'Jupiter', nameI18n: '木星', type: 'Planet' }),
+    entry({ entryId: 'd', designation: 'M 45', name: 'M 45', nameI18n: '昴星团', type: 'OpenCluster' }),
+    entry({ entryId: 'e', designation: 'M 13', name: 'M 13', nameI18n: '武仙座球状星团', type: 'GlobularCluster' }),
+    entry({ entryId: 'f', designation: 'M 27', name: 'M 27', nameI18n: '哑铃星云', type: 'PlanetaryNebula' }),
+    entry({ entryId: 'g', designation: 'Saturn', name: 'Saturn', nameI18n: '土星', type: 'Planet' }),
+  ]
+  const qr = m.buildObservationQrContent(entries, '我的观测记录')
+  assert.equal(qr.included, 7)
+  assert.equal(qr.truncated, false)
+  // ScanKit 的 string 重载上限 512 字符；本内容必然超过，桥必须走 ArrayBuffer 重载。
+  assert.ok(qr.content.length > 512)
+  assert.ok(qr.content.length <= 700)
+  // 内容是 ASCII 的 App Link + Base64URL，字节数与字符数一致，可直接交给 ArrayBuffer 重载。
+  assert.equal(m.utf8Length(qr.content), qr.content.length)
+  const bytes = m.utf8ByteArray(qr.content)
+  assert.equal(bytes.length, qr.content.length)
+  assert.equal(bytes[0], 'h'.charCodeAt(0))
+  assert.equal(bytes[bytes.length - 1], qr.content.charCodeAt(qr.content.length - 1))
+})
+
+test('regular targets keep name-based framing; only custom targets use manual coordinates', () => {
+  const regular = m.observationShareRecord(m.groupObservationEntries([entry()])[0])
+  assert.equal(regular.hasManualCoords, false)
+  assert.equal(regular.englishName, 'M 42')
+  const customEntry = entry({
+    entryId: 'custom', designation: 'My Target', name: 'My Target', nameI18n: '自定义目标',
+    type: 'CustomObject', ra: '12h00m00s', dec: '+20d00m00s'
+  })
+  const custom = m.observationShareRecord(m.groupObservationEntries([customEntry])[0])
+  assert.equal(custom.hasManualCoords, true)
+  assert.equal(custom.custom, true)
 })

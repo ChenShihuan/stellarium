@@ -18,7 +18,9 @@ import {
   buildObservationQrContent,
   buildObservationShareView,
   groupObservationEntries,
+  OBSERVATION_SHARE_QR_BYTE_BUDGET,
   observationShareRecord,
+  orderObservationShareGroups,
   ObservationShareGroup
 } from '../common/derive/observationShare'
 import {
@@ -34,6 +36,8 @@ export interface ObservingShareHostHooks {
   publishState(json: string): void
   setCardMounted(mounted: boolean): void
   isCardReady(): boolean
+  // 用主记录的地点坐标逆地理编码；失败/离线时回调空串，由卡片回退记录地点名。
+  resolveLocationName(entry: ObservationLogEntry, onDone: (name: string) => void): void
 }
 
 const SHARE_WATCHDOG_MS = 35000
@@ -45,6 +49,8 @@ export interface ObservationShareSource {
   entries: ObservationLogEntry[]
   listName: string
   solContent: string
+  // 用户在分享弹窗选择的主目标；空串时按最近观测时间选取。
+  heroKey?: string
 }
 
 export class ObservingShareController {
@@ -56,8 +62,11 @@ export class ObservingShareController {
   // 本次渲染的观测记录与内嵌文档；分享卡按目标聚合重复条目。
   private shareEntries: ObservationLogEntry[] = []
   private shareListName: string = ''
+  private shareHeroKey: string = ''
+  private resolvedLocationName: string = ''
   private pngText: string = ''
   private rendering = false
+  private preparing = false
   private token = 0
   // 测试可注入较短看门狗；生产保持 35s。
   watchdogMs: number = SHARE_WATCHDOG_MS
@@ -102,13 +111,15 @@ export class ObservingShareController {
   // solContent 非空时写入 PNG iTXt（keyword stellarium-observing）。
   renderObservationShare(source: ObservationShareSource, saveOnly: boolean,
     fixedPath: boolean, requestId: string): void {
-    if (this.rendering) {
+    if (this.rendering || this.preparing) {
       if (fixedPath) this.requireHooks().publishState(JSON.stringify({
         ok: false, requestId: requestId, error: 'share render already running'
       }))
       return
     }
-    const groups: ObservationShareGroup[] = groupObservationEntries(source.entries)
+    this.shareHeroKey = source.heroKey ?? ''
+    const groups: ObservationShareGroup[] =
+      orderObservationShareGroups(groupObservationEntries(source.entries), this.shareHeroKey)
     if (groups.length === 0) {
       if (fixedPath) {
         this.requireHooks().publishState(JSON.stringify({
@@ -123,8 +134,16 @@ export class ObservingShareController {
       (group: ObservationShareGroup): ObservingTargetRecord => observationShareRecord(group))
     this.shareEntries = source.entries
     this.shareListName = source.listName
+    this.resolvedLocationName = ''
     this.pngText = source.solContent
-    this.startRender(observed, observed[0], saveOnly, fixedPath, requestId)
+    // 分享图地点必须按主记录（最新一条）的观测坐标逆地理编码；离线/失败才回退记录地点名。
+    this.preparing = true
+    this.requireHooks().resolveLocationName(groups[0].latest, (name: string): void => {
+      if (!this.preparing) return
+      this.preparing = false
+      this.resolvedLocationName = name
+      this.startRender(observed, observed[0], saveOnly, fixedPath, requestId)
+    })
   }
 
   private startRender(observed: ObservingTargetRecord[], hero: ObservingTargetRecord,
@@ -150,6 +169,7 @@ export class ObservingShareController {
     model.overflowText = ''
     model.qrPartialText = ''
     model.qrFailed = false
+    model.embedsRecords = false
     this.releaseQr()
     this.releaseHero()
     model.useGradient = false
@@ -418,8 +438,10 @@ export class ObservingShareController {
     this.releaseQr()
     this.releaseHero()
     this.rendering = false
+    this.preparing = false
     this.shareEntries = []
     this.shareListName = ''
+    this.resolvedLocationName = ''
     this.pngText = ''
     const hooks = this.requireHooks()
     hooks.setCardMounted(false)
@@ -459,11 +481,14 @@ export class ObservingShareController {
         if (token !== this.token) return
         const embeddedBytes = fixedPath
           ? port.readPngText(path, OBSERVATION_SHARE_KEYWORD).length : 0
+        const resolvedLocationName = this.resolvedLocationName
         this.releaseQr()
         this.releaseHero()
         this.rendering = false
+        this.preparing = false
         this.shareEntries = []
         this.shareListName = ''
+        this.resolvedLocationName = ''
         this.pngText = ''
         hooks.setCardMounted(false)
         if (fixedPath) {
@@ -472,7 +497,7 @@ export class ObservingShareController {
             bytes.toString())
           hooks.publishState(JSON.stringify({
             ok: true, requestId: requestId, path: path, bytes: bytes,
-            embeddedBytes: embeddedBytes
+            embeddedBytes: embeddedBytes, locationName: resolvedLocationName
           }))
           return
         }
@@ -515,9 +540,12 @@ export class ObservingShareController {
     const model = this.requireModel()
     const port = this.requirePort()
     this.fillObservationModel()
+    // pngText 非空表示本次分享图写入了完整 `.sol`/`.ol`；卡片据此提示可从图片导入。
+    model.embedsRecords = this.pngText.length > 0
     // 统一 App Linking 单码（https://skyinstrument.cn/obs?d=...）：已装直达导入，未装跳转下载。
     model.downloadQrPixelMap = undefined
-    const qr = buildObservationQrContent(this.shareEntries, this.shareListName)
+    const qr = buildObservationQrContent(this.shareEntries, this.shareListName,
+      OBSERVATION_SHARE_QR_BYTE_BUDGET, this.shareHeroKey)
     if (qr.truncated) {
       model.qrPartialText = I18n.format('obs_share_records_qr_partial',
         [qr.included.toString(), qr.total.toString()])
@@ -555,8 +583,9 @@ export class ObservingShareController {
         return entry.type.length > 0 ? I18n.objectType(entry.type) : ''
       },
       magnitude: (value: string): string => I18n.format('obs_share_magnitude', [value]),
-      moreRows: (count: number): string => I18n.format('obs_share_list_more', [count.toString()])
-    })
+      moreRows: (count: number): string => I18n.format('obs_share_list_more', [count.toString()]),
+      locationName: (_entry: ObservationLogEntry): string => this.resolvedLocationName
+    }, this.shareHeroKey)
     if (view === null) return
     model.heroDisplayName = view.heroDisplayName
     model.heroDatetimeText = view.heroDatetimeText

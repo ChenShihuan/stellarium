@@ -114,6 +114,16 @@ export function decodeBase64UrlUtf8(encoded: string): string | null {
   return bytesToUtf8(bytes)
 }
 
+// UTF-8 字节数组。ScanKit 的 string 重载对二维码内容限制 512 字符，
+// v2 App Link（多目标名 + 时间）很容易超限；由桥改走 ArrayBuffer 重载
+// （LEVEL_M 建议 ≤2048 字节，见 @hms.core.scan.generateBarcode.d.ts）。
+export function utf8ByteArray(text: string): Uint8Array {
+  const source = utf8ToBytes(text)
+  const bytes = new Uint8Array(source.length)
+  for (let index = 0; index < source.length; index++) bytes[index] = source[index]
+  return bytes
+}
+
 // UTF-8 字节数（二维码容量按字节，不按 UTF-16 字符）。
 export function utf8Length(text: string): number {
   let bytes = 0

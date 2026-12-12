@@ -1037,7 +1037,13 @@ QJsonObject ObservingPlanner::handleCommand(const QString& command, const QStrin
 		if (object.contains(QStringLiteral("timeMode")))
 			entry.timeMode = object.value(QStringLiteral("timeMode")).toString();
 		else
-			entry.timeMode = core->getIsTimeNow() ? QStringLiteral("live") : QStringLiteral("simulated");
+		{
+			// getIsTimeNow() 只有 1 秒容差，OHOS 渲染循环启动时可能固定偏差约 1 秒，
+			// 会把 1× 实时时钟长期误判为模拟；与 ArkUI getTimeInfo.isRealtime 使用同一判据。
+			const double systemJd = StelUtils::getJDFromSystem();
+			const bool live = qAbs(core->getJD() - systemJd) < 60.0 / 86400.0 && core->getRealTimeSpeed();
+			entry.timeMode = live ? QStringLiteral("live") : QStringLiteral("simulated");
+		}
 		if (entry.timeMode.compare(QLatin1String("simulated"), Qt::CaseInsensitive) != 0)
 			entry.timeMode = QStringLiteral("live");
 		entry.isVisibleMarker = object.contains(QStringLiteral("isVisibleMarker"))

@@ -1602,6 +1602,28 @@ export interface ObservationEntryResponse extends StellariumBridgeResponse {
   warning?: string
 }
 
+// 打开记录页即创建的草稿条目；取消时由控制器删除并回滚自动加入的计划目标。
+export interface ObservationRecordDraft {
+  listId: string
+  entry: ObservationLogEntry
+  targetKey: string
+  planTargetAdded: boolean
+}
+
+// 宿主 → 观测页的记录请求：表单直接消费 C++ 在打开时采集的条目快照。
+export interface ObservationRecordRequestPayload {
+  nonce?: string
+  tab?: string
+  listId?: string
+  entry?: ObservationLogEntry
+}
+
+// 宿主 → 观测页的编辑请求：带所属列表，供编辑表单显示固定列表名。
+export interface ObservationEditRequestPayload {
+  entry?: ObservationLogEntry
+  listId?: string
+}
+
 export interface ObservationHistoryEntry extends ObservationLogEntry {
   listId: string
   listName: string

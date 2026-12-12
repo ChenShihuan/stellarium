@@ -50,6 +50,7 @@ export struct ObjectPanel {
   displayValue: (key: string) => string = () => ''
   onChip: (id: string) => void = () => {}
   onToggleObserving: () => void = () => {}
+  onRecordObserving: () => void = () => {}
   onGotoReselect: () => void = () => {}
   onSpeak: () => void = () => {}
   onOpenMedia: () => void = () => {}
@@ -204,11 +205,15 @@ export struct ObjectPanel {
           ObjectDataRow({ label: I18n.t('i0255'), value: this.displayValue('selectedElongation') })
           StructuredDetailRows({ store: this.objectDetailStore, tablet: false })
         }
-        Row() {
-          Button(this.inObservingList ? I18n.t('s0739') : I18n.t('s0738'))
+        Row({ space: 8 }) {
+          Button(this.inObservingList ? I18n.t('obs_plan_remove_target') : I18n.t('obs_detail_add_plan'))
             .fontSize(13).fontColor(this.c.text).backgroundColor(this.c.softStrong)
             .borderRadius(UI_RADIUS_CONTROL).height(36).layoutWeight(1)
             .onClick(() => { this.onToggleObserving() })
+          Button(I18n.t('obs_detail_record'))
+            .fontSize(13).fontColor(this.c.onAccent).backgroundColor(this.c.accent)
+            .borderRadius(UI_RADIUS_CONTROL).height(36).layoutWeight(1)
+            .onClick(() => { this.onRecordObserving() })
         }
         .width("100%").margin({ top: 4, bottom: 4 })
         QuickChipRow({ items: [

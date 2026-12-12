@@ -391,7 +391,8 @@ export default class QAbility extends UIAbility {
     if (commandName === 'setSatellitePanelGroup' || commandName === 'setSatellitePanelScroll' || commandName === 'setSatellitePanelSection') return true;
     if (commandName === 'setObjectDetailTab') return true;
     if (commandName === 'setObjectModelView') return true;
-    if (commandName === 'setObservingTab' || commandName === 'applyObserverLocation') return true;
+    if (commandName === 'setObservingTab' || commandName === 'openObservationRecordForm' ||
+      commandName === 'openObservationEditForm' || commandName === 'applyObserverLocation') return true;
     if (commandName === 'setOcularsTab' || commandName === 'setOcularsScroll' ||
       commandName === 'openOcularEquipmentEditor' || commandName === 'closeOcularEquipmentEditor') return true;
     return commandName === 'openUiPanel' || commandName === 'openPluginFeature' || commandName === 'closeUiPanel' || commandName === 'backUiPanel' ||
