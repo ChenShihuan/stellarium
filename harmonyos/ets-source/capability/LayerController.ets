@@ -18,7 +18,7 @@ import { ViewSettingsStore } from '../state/ViewSettingsStore'
 import { ScriptStore } from '../state/ScriptStore'
 import { PluginStore } from '../state/PluginStore'
 import { BehaviorHostHooks } from './ControllerHooks'
-import { isStargazingMatchRestorable } from '../common/derive/stargazingIndex'
+import { isStargazingMatchRestorable, resolveEstimatedBortle } from '../common/derive/stargazingIndex'
 
 // 「全部网格与标记」总闸的 action id（= 引擎 GridLinesMgr::gridlinesDisplayed）。见 applyLayerSwitch 的联动。
 const GRIDLINES_MASTER_ACTION = 'actionShow_Gridlines'
@@ -367,6 +367,15 @@ export class LayerController {
     this.layerViewStore.stargazingPreMatchBortle = -1
     this.layerViewStore.stargazingPreMatchRealistic = true
     this.layerViewStore.stargazingMatchedBortle = -1
+    this.layerViewStore.stargazingMatchedEstimate = -1
+  }
+
+  // 当前观测点的本地估算 Bortle（VIIRS 优先，回落城市估算），与卡片 summary().estimatedBortle 同口径。
+  private currentEstimatedBortle(): number {
+    return resolveEstimatedBortle(
+      this.layerViewStore.viirsBortleFloat,
+      this.layerViewStore.estimatedBortle,
+      this.layerViewStore.bortleScale)
   }
 
   private stargazingMatchRestorable(): boolean {
@@ -374,8 +383,10 @@ export class LayerController {
       this.layerViewStore.stargazingPreMatchBortle,
       this.layerViewStore.stargazingPreMatchRealistic,
       this.layerViewStore.stargazingMatchedBortle,
+      this.layerViewStore.stargazingMatchedEstimate,
       this.layerViewStore.bortleScale,
-      this.layerStore.realisticStarVisibility)
+      this.layerStore.realisticStarVisibility,
+      this.currentEstimatedBortle())
   }
 
   // 按估算 Bortle 匹配肉眼星等（Bortle + 现实星等一起调整），并保存匹配前状态供一键恢复。
@@ -386,6 +397,7 @@ export class LayerController {
       this.layerViewStore.stargazingPreMatchRealistic = this.layerStore.realisticStarVisibility
     }
     this.layerViewStore.stargazingMatchedBortle = target
+    this.layerViewStore.stargazingMatchedEstimate = this.currentEstimatedBortle()
     this.preserveStargazingMatchSnapshot = true
     try {
       this.setSkyDisplaySetting('bortleScale', target)

@@ -147,8 +147,10 @@ export struct StargazingIndexCard {
       this.layerViewStore.stargazingPreMatchBortle,
       this.layerViewStore.stargazingPreMatchRealistic,
       this.layerViewStore.stargazingMatchedBortle,
+      this.layerViewStore.stargazingMatchedEstimate,
       this.layerViewStore.bortleScale,
-      this.layerStore.realisticStarVisibility)
+      this.layerStore.realisticStarVisibility,
+      this.summary().estimatedBortle)
   }
 
   build() {

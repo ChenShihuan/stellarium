@@ -15,7 +15,7 @@ async function loadTsModule(relPath) {
   return await import(url)
 }
 
-const { computeStargazingIndex, bortleBaseNelm, isStargazingMatchRestorable, stargazingGradeAccent } = await loadTsModule(
+const { computeStargazingIndex, bortleBaseNelm, isStargazingMatchRestorable, resolveEstimatedBortle, stargazingGradeAccent } = await loadTsModule(
   'harmonyos/ets-source/common/derive/stargazingIndex.ets'
 )
 const { sampleViirsBortleFloat, sampleViirsBortleInt } = await loadTsModule(
@@ -111,17 +111,101 @@ test('stargazing index marks off-Earth locations as unavailable for urban light 
 })
 
 test('stargazing match restore helper restores pre-match Bortle and realistic flag only while untouched', () => {
-  assert.equal(isStargazingMatchRestorable(3, false, 4, 4, true), true)
-  assert.equal(isStargazingMatchRestorable(3, true, 4, 4, true), true)
+  assert.equal(isStargazingMatchRestorable(3, false, 4, 4, 4, true, 4), true)
+  assert.equal(isStargazingMatchRestorable(3, true, 4, 4, 4, true, 4), true)
   // Same Bortle but realistic flag was off before matching: still meaningful.
-  assert.equal(isStargazingMatchRestorable(4, false, 4, 4, true), true)
+  assert.equal(isStargazingMatchRestorable(4, false, 4, 4, 4, true, 4), true)
   // Nothing to restore when pre-match state already matched.
-  assert.equal(isStargazingMatchRestorable(4, true, 4, 4, true), false)
+  assert.equal(isStargazingMatchRestorable(4, true, 4, 4, 4, true, 4), false)
   // No snapshot.
-  assert.equal(isStargazingMatchRestorable(-1, true, 4, 4, true), false)
+  assert.equal(isStargazingMatchRestorable(-1, true, 4, 4, 4, true, 4), false)
   // Manual Bortle change or turning realistic visibility off invalidates restore.
-  assert.equal(isStargazingMatchRestorable(3, false, 4, 5, true), false)
-  assert.equal(isStargazingMatchRestorable(3, false, 4, 4, false), false)
+  assert.equal(isStargazingMatchRestorable(3, false, 4, 4, 5, true, 4), false)
+  assert.equal(isStargazingMatchRestorable(3, false, 4, 4, 4, false, 4), false)
+  // Moving to a clearly different light-pollution class invalidates the old snapshot; <=1 drift is tolerated.
+  assert.equal(isStargazingMatchRestorable(3, false, 4, 4, 4, true, 6), false)
+  assert.equal(isStargazingMatchRestorable(3, false, 4, 4, 4, true, 5), true)
+  assert.equal(isStargazingMatchRestorable(3, false, 4, -1, 4, true, 4), false)
+})
+
+test('offline stargazing score uses local estimated light pollution instead of the stale star-chart Bortle', () => {
+  // City with default star-chart B3 and VIIRS ~B9: card must report the local bright sky in both realistic modes.
+  for (const realisticStarVisibility of [true, false]) {
+    const city = computeStargazingIndex({
+      onEarth: true,
+      sunAltitudeDeg: -30,
+      moonAltitudeDeg: -20,
+      moonIlluminationPct: 5,
+      bortleScale: 3,
+      estimatedBortle: 9,
+      estimatedBortleCity: '',
+      viirsBortleFloat: 8.9,
+      realisticStarVisibility,
+      language: 'zh_CN'
+    })
+    assert.equal(city.effectiveBortle, 9)
+    assert.equal(city.estimatedBortle, 9)
+    assert.equal(city.score, 12)
+    assert.equal(city.grade, 'poor')
+    assert.equal(city.mismatchWithEstimated, true)
+    assert.equal(city.shouldSuggestRealisticMatch, true)
+  }
+  // Matching (bortleScale 9) must not change the reported score.
+  const cityMatched = computeStargazingIndex({
+    onEarth: true,
+    sunAltitudeDeg: -30,
+    moonAltitudeDeg: -20,
+    moonIlluminationPct: 5,
+    bortleScale: 9,
+    estimatedBortle: 9,
+    estimatedBortleCity: '',
+    viirsBortleFloat: 8.9,
+    realisticStarVisibility: true,
+    language: 'zh_CN'
+  })
+  assert.equal(cityMatched.score, 12)
+  assert.equal(cityMatched.grade, 'poor')
+
+  // Dark site accidentally left at B9: score stays local B2 and the card still suggests matching B2.
+  const darkSite = computeStargazingIndex({
+    onEarth: true,
+    sunAltitudeDeg: -30,
+    moonAltitudeDeg: -20,
+    moonIlluminationPct: 0,
+    bortleScale: 9,
+    estimatedBortle: 2,
+    estimatedBortleCity: '',
+    viirsBortleFloat: 2.2,
+    realisticStarVisibility: true,
+    language: 'zh_CN'
+  })
+  assert.equal(darkSite.effectiveBortle, 2)
+  assert.equal(darkSite.score, 87)
+  assert.equal(darkSite.grade, 'excellent')
+  assert.equal(darkSite.mismatchWithEstimated, true)
+  assert.equal(darkSite.shouldSuggestRealisticMatch, true)
+
+  // Matched setting keeps the continuous VIIRS precision (B8.6 -> 16).
+  const precise = computeStargazingIndex({
+    onEarth: true,
+    sunAltitudeDeg: -30,
+    moonAltitudeDeg: -20,
+    moonIlluminationPct: 0,
+    bortleScale: 9,
+    estimatedBortle: 9,
+    estimatedBortleCity: '',
+    viirsBortleFloat: 8.6,
+    realisticStarVisibility: true,
+    language: 'zh_CN'
+  })
+  assert.equal(precise.effectiveBortle, 9)
+  assert.equal(precise.score, 16)
+  assert.equal(precise.grade, 'poor')
+
+  // Shared helper: VIIRS float preferred, city estimate fallback otherwise.
+  assert.equal(resolveEstimatedBortle(8.64, 3), 8.6)
+  assert.equal(resolveEstimatedBortle(-1, 7), 7)
+  assert.equal(resolveEstimatedBortle(undefined, 0, 5), 5)
 })
 
 test('stargazing grade accent keeps day colors and uses warm night palette without blue/green glare', () => {

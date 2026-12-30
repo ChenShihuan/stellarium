@@ -1,7 +1,8 @@
 // 离线观星指数与城市光污染评估（纯函数，无 UI/NAPI/store 依赖）。
-// 融合：当前 Bortle 等级（或本地离线估算 Bortle）、太阳高度（日间/暮光/黑夜）与月面高度/照度，
-// 输出直观的 0-100 分观星指数、估算肉眼极限星等（NELM）、一句人话观测建议，
-// 并判断是否需要提醒用户“匹配本地真实肉眼星等”（避免强光害城区星图暗星过多与肉眼脱节）。
+// 评分只依据本地实际光污染估算（NASA VIIRS 连续 Bortle 优先，未就绪回落城市库估算）与
+// 太阳高度（日间/暮光/黑夜）、月面高度/照度，输出直观的 0-100 分观星指数、估算肉眼极限星等
+// （NELM）与一句人话观测建议；当前星空设置（bortleScale）只用于判断是否需要提醒用户
+// “匹配本地真实肉眼星等”（避免强光害城区星图暗星过多与肉眼脱节，或暗空地点被误设成高光害）。
 
 export type StargazingGrade = 'daylight' | 'excellent' | 'good' | 'fair' | 'poor'
 
@@ -77,14 +78,29 @@ export function clampBortle(bortle: number, fallback: number = 4): number {
   return Math.max(1, Math.min(9, Math.round(bortle)))
 }
 
+// 本地实际光污染估算 Bortle：VIIRS 连续实测优先（1.0..9.0，保留一位小数），
+// 未就绪或无效时回落到 C++ 城市库估算（整数）。
+export function resolveEstimatedBortle(
+  viirsBortleFloat: number | undefined, estimatedBortle: number, fallback: number = 4): number {
+  if (viirsBortleFloat !== undefined && Number.isFinite(viirsBortleFloat) && viirsBortleFloat >= 1.0) {
+    return Math.max(1.0, Math.min(9.0, Math.round(viirsBortleFloat * 10) / 10))
+  }
+  return clampBortle(estimatedBortle, clampBortle(fallback, 4))
+}
+
 // 「匹配肉眼星等」恢复入口判定：仅当存在匹配前快照、当前状态仍是本次匹配应用的状态
-// （手动改 Bortle、关现实星等、应用预设后自动失效），且恢复确实会改变当前状态时可用。
+// （手动改 Bortle、关现实星等、应用预设后自动失效）、仍停留在匹配时的当地估算附近
+// （换到光污染明显不同的地点后旧快照失效，让主按钮回到对新地点的一键匹配），
+// 且恢复确实会改变当前状态时可用。
 export function isStargazingMatchRestorable(
-  preBortle: number, preRealistic: boolean, matchedBortle: number,
-  currentBortle: number, currentRealistic: boolean): boolean {
+  preBortle: number, preRealistic: boolean, matchedBortle: number, matchedEstimate: number,
+  currentBortle: number, currentRealistic: boolean, currentEstimate: number): boolean {
   if (!Number.isFinite(preBortle) || preBortle < 1) return false
   if (!Number.isFinite(matchedBortle) || matchedBortle < 1) return false
+  if (!Number.isFinite(matchedEstimate) || matchedEstimate < 1) return false
+  if (!Number.isFinite(currentEstimate) || currentEstimate < 1) return false
   if (!currentRealistic || Math.round(currentBortle) !== Math.round(matchedBortle)) return false
+  if (Math.abs(matchedEstimate - currentEstimate) > 1) return false
   return Math.round(preBortle) !== Math.round(matchedBortle) || !preRealistic
 }
 
@@ -100,9 +116,7 @@ export function computeStargazingIndex(input: StargazingConditionInput): Stargaz
   const hasViirs = input.viirsBortleFloat !== undefined &&
     Number.isFinite(input.viirsBortleFloat) &&
     input.viirsBortleFloat >= 1.0
-  const estBortleFloat = hasViirs
-    ? Math.max(1.0, Math.min(9.0, Math.round((input.viirsBortleFloat as number) * 10) / 10))
-    : clampBortle(input.estimatedBortle, bortle)
+  const estBortleFloat = resolveEstimatedBortle(input.viirsBortleFloat, input.estimatedBortle, bortle)
   const estBortle = clampBortle(estBortleFloat, bortle)
   const estSource: 'viirs' | 'city' = hasViirs ? 'viirs' : 'city'
   const city = input.estimatedBortleCity ? input.estimatedBortleCity.trim() : ''
@@ -135,9 +149,10 @@ export function computeStargazingIndex(input: StargazingConditionInput): Stargaz
   // 对齐「今夜星」Score.ets 的天空分（暗空分）口径：bF = (10 - bortle) / 9 × 100
   // （B1=100, B4=67, B7=33, B8=22, B8.6=16, B9=11），使星象仪离线「暗空分」与今夜星
   // 「观星指数 = 天气分 × 天空分 ÷ 100」里的天空分严格同源；仅不含云量/气象折算。
-  const effectiveBortleFloat = input.realisticStarVisibility
-    ? (hasViirs && Math.abs(bortle - estBortle) <= 1 ? estBortleFloat : bortle)
-    : Math.max(bortle, estBortleFloat)
+  // 评分基准始终取本地实际估算（VIIRS 实测优先，未就绪回落城市估算），与卡片徽标、匹配按钮
+  // 目标值及在线评分同源；当前星空设置（bortleScale / realisticStarVisibility）不参与算分，
+  // 只用于判断是否与当地实际不一致并提示一键匹配，这样点「匹配」不会改变卡片分数。
+  const effectiveBortleFloat = estBortleFloat
   const effectiveBortle = clampBortle(effectiveBortleFloat, bortle)
   const baseNelm = bortleBaseNelm(effectiveBortle)
   const skyBase = Math.max(0.05, Math.min(1.0, (10.0 - effectiveBortleFloat) / 9.0))
@@ -245,8 +260,8 @@ export function computeStargazingIndex(input: StargazingConditionInput): Stargaz
 
   const mismatchWithEstimated = Math.abs(bortle - estBortle) >= 2
   const shouldSuggestRealisticMatch = grade !== 'daylight' && (
-    (effectiveBortle >= 6 && !input.realisticStarVisibility) ||
-    (estBortle >= 6 && bortle + 2 <= estBortle)
+    mismatchWithEstimated ||
+    (estBortle >= 6 && !input.realisticStarVisibility)
   )
 
   return {

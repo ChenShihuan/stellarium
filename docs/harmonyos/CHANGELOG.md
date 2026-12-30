@@ -1,5 +1,18 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-31] 暗空条件卡片改以本地实测光污染评分，并修正一键匹配提示与跨地点恢复
+
+- **背景：** 用户反馈位置面板晴空环境卡片（`StargazingIndexCard`）显示「极佳暗夜」，匹配按钮却给出「按 VIIRS B9 匹配肉眼星等」。原因是离线评分在 `realisticStarVisibility=true`（引擎默认）且当前星空设置 `bortleScale`（默认 B3）与当地估算 B9 相差 >1 时改用 `bortleScale` 算分，忽略 VIIRS 实测；而徽标与匹配按钮用 `estimatedBortle`（B9）。卡片定位是提示当地实际光污染并指引一键调整，故将评分基准统一为本地估算。
+- **修改文件：** `harmonyos/ets-source/common/derive/stargazingIndex.ets`、`harmonyos/ets-source/state/LayerViewStore.ets`、`harmonyos/ets-source/capability/LayerController.ets`、`harmonyos/ets-source/panels/layers/StargazingIndexCard.ets`、`scripts/test-ohos-stargazing-power.mjs`、`docs/harmonyos/CHANGELOG.md`。无网络行为变更。
+- **修改内容：**
+  1. **评分只用本地估算：** `computeStargazingIndex()` 的 `effectiveBortleFloat` 恒取 `estBortleFloat`（VIIRS 连续 Bortle 优先，未就绪回落 C++ 城市库估算），`realisticStarVisibility` 与 `bortleScale` 不再影响 score / grade / NELM / headline / advice；`bortleScale` 仅用于 `mismatchWithEstimated` 与卡片 `isAlreadyMatched()`。B3 + VIIRS B8.6 现为 16 分「差 · 强光害」，点击匹配不再改变卡片分数。
+  2. **一键匹配提示覆盖双向偏差：** `shouldSuggestRealisticMatch` 改为 `mismatchWithEstimated || (estBortle >= 6 && !realisticStarVisibility)`；设置与当地估算相差 ≥2 级（含暗空地点误设 B9）时，紧凑条也直接显示「匹配 B{est}」。
+  3. **跨地点旧快照失效：** 新增共享纯函数 `resolveEstimatedBortle(viirsBortleFloat, estimatedBortle, fallback)`；`LayerViewStore` 新增会话内 `stargazingMatchedEstimate`，`LayerController.matchStargazingSky()` 记录匹配时当地估算；`isStargazingMatchRestorable()` 增加 `matchedEstimate` / `currentEstimate` 参数，估算相差 >1 时不可恢复（≤1 容忍 VIIRS 异步就绪的舍入波动），使换地点后主按钮回到「按 VIIRS B{新} 匹配肉眼星等」。
+- **验证结果：**
+  - 自动化：`node --test scripts/test-ohos-stargazing-power.mjs` 16/16 通过（新增本地估算评分回归、反向偏差、VIIRS 连续精度、`resolveEstimatedBortle` 与跨地点恢复判定用例；`test-ohos-guide` 11/11、`test-ohos-layer-presets` 13/13、`test-ohos-location-panel` 18/18、`test-ohos-place-atmosphere` 14/14、`test-ohos-quick-panel-interaction` 4/4、`test-ohos-quick-red-light` 6/6、`test-ohos-astronomy-calendar` 19/19 通过）；`check-ohos-ui-contract.mjs`（40 面板 / 226 静态 id / 85 动态前缀 / 312 锚点 / 496 文件）通过；`check-ohos-nightwindow-score-parity.mjs` 因未检出 NightWindow 兄弟仓输出 SKIP。
+  - 构建：`scripts/build-ohos-hap-windows.ps1 -SkipEngine -SkipResources -Install -Device 192.168.1.3:36717 -NetworkMode online` `BUILD SUCCESSFUL`（signed HAP 831.9 MB），安装启动成功。首次带 `-Install` 构建时构建镜像中的 `NightWindowSecret.local.ets` 被并发覆盖/清理导致 `Could not resolve './NightWindowSecret.local'`，重跑 `scripts/sync-ohos-build-sources.sh` 由示例桩补齐后通过（本机该文件为 427 字节示例桩）。
+  - 真机（`192.168.1.3:36717`，包名 `com.joinother.skyinstrument`，`getStargazingCondition`：`bortleScale:3, estimatedBortle:9, estimatedBortleCity:"北滘镇", realisticStarVisibility:true`，即用户反馈的默认 B3 + VIIRS B9 场景）：`openUiPanel place` 后 `ohos-ui-dump` 显示卡片「暗空条件（离线）」「10 分 · 差 · 强光害」「强光害城区 · 肉眼约 3.4 等」「VIIRS B9.0」「按 VIIRS B9 匹配肉眼星等」；点击匹配后 `getStargazingCondition` 返回 `bortleScale:9`，卡片仍为「10 分 · 差 · 强光害」且按钮变为「恢复匹配前（B3）」（分数不再跳变）；点击恢复后回到 `bortleScale:3`，按钮恢复为「按 VIIRS B9 匹配肉眼星等」。
+
 ## [2026-12-31] 设置页通知区重构：独立「过境提醒卫星名单」入口 item，移除「已注册提醒」UI
 
 - **背景：** 用户反馈设置页通知区应独立放置「过境提醒卫星名单」item 项，而不是折入订阅主题行；同时「已注册提醒」列表与名单职责重叠、易误解（例如加入风云卫星后列表不显示，因为列表只展示 48h 内实际排入系统的可见过境且避开静默时段的场次）。本次按用户选择：在通知区最底部放独立「过境提醒卫星名单」入口 item；彻底移除设置页「已注册提醒」列表 UI（刷新/查看/取消/清除全部），继续保留底层订阅对账、系统代理提醒、日历手动预约/取消、小组件提醒同步与 CLI。
