@@ -22,6 +22,8 @@ import { isStargazingMatchRestorable, resolveEstimatedBortle } from '../common/d
 
 // 「全部网格与标记」总闸的 action id（= 引擎 GridLinesMgr::gridlinesDisplayed）。见 applyLayerSwitch 的联动。
 const GRIDLINES_MASTER_ACTION = 'actionShow_Gridlines'
+// 设置标签视觉顺序（与 SettingsPanel 的标签数组一致）：音频使用新 id 9，但位于「时间」与「管理扩展」之间。
+const CONFIG_TAB_ORDER: number[] = [-1, 0, 1, 2, 3, 9, 6, 7, 8]
 
 // 宿主 → 控制器回注：图层开关分派、持久化、标签切换动画与宿主 @State 读写。
 export interface LayerHostHooks extends BehaviorHostHooks {
@@ -217,7 +219,9 @@ export class LayerController {
   // 设置标签切换（同上；第 6/7 页触发脚本 / 插件数据加载）。
   selectConfigTab(tabId: number): void {
     if (tabId === this.hooks.configTab()) return
-    const direction = tabId > this.hooks.configTab() ? 1 : -1
+    const fromIndex = CONFIG_TAB_ORDER.indexOf(this.hooks.configTab())
+    const toIndex = CONFIG_TAB_ORDER.indexOf(tabId)
+    const direction = toIndex > fromIndex ? 1 : -1
     const transitionId = ++this.configTabTransitionId
     hilog.info(0x0000, 'StellariumArkUI', '[settings-transition] begin id=%{public}d from=%{public}d to=%{public}d', transitionId, this.hooks.configTab(), tabId)
     this.hooks.animateTabIn(90, (): void => {

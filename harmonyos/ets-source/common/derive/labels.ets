@@ -543,9 +543,6 @@ export function panelTitleFor(activePanel: string, configTab: number, isExpanded
   if (activePanel === 'devTools') {
     return I18n.t('panel_dev_tools')
   }
-  if (activePanel === 'audio') {
-    return I18n.t('panel_audio_ctrl')
-  }
   if (activePanel === 'layers') {
     return I18n.t('i0100')
   }
@@ -563,6 +560,7 @@ export function panelTitleFor(activePanel: string, configTab: number, isExpanded
     return I18n.t('c_help')
   }
   if (activePanel === 'settings') {
+    if (configTab === 9) return I18n.t('panel_audio_ctrl')
     if (configTab === 8) return I18n.t('c_about')
     if (configTab === 6) return I18n.t('more_plugins_manage')
     if (configTab === 7) return I18n.t('settings_view_navigation')

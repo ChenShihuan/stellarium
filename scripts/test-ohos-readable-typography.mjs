@@ -37,7 +37,7 @@ assert.equal(helpers.objectDetailFontSize(12, true), 13);
 
 const mappedPanels = [
   'panels/ObservingPanel.ets', 'panels/OcularsPanel.ets', 'panels/NavStarsPanel.ets',
-  'panels/AudioPanel.ets', 'settings/TimeSettingsSection.ets',
+  'settings/AudioSettingsTab.ets', 'settings/TimeSettingsSection.ets',
   'view/PointerCoordinatesPanel.ets', 'layers/LayerSpectralSection.ets'
 ];
 const legacyLabels = [...baseline.matchAll(/(?:Text|Button)\(I18n\.t\('([^']+)'\)\)\.fontSize\(this.panelFontSize\((\d+)\)\)/g)];

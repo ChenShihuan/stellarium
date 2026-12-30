@@ -82,8 +82,7 @@ export function automationHubActions(): ShellAction[] {
   return [
     { icon: 'script', label: I18n.t('panel_scripts'), panel: 'scripts' },
     { icon: 'catalog_constellation', label: I18n.t('sky_culture_maker_title'), panel: 'skyCultureMaker' },
-    { icon: 'code', label: I18n.t('panel_commands'), panel: 'commands' },
-    { icon: 'audio', label: I18n.t('panel_audio_ctrl'), panel: 'audio' }
+    { icon: 'code', label: I18n.t('panel_commands'), panel: 'commands' }
   ]
 }
 

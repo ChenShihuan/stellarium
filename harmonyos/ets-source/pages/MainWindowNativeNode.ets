@@ -368,7 +368,6 @@ import { ScriptKeyButton } from '../panels/tools/ScriptKeyButton'
 import { GuideLibrary } from '../panels/guide/GuideLibrary'
 import { InteractiveGuideShell } from '../panels/shell/InteractiveGuideShell'
 import { AngleMeasurePanel } from '../panels/panels/AngleMeasurePanel'
-import { AudioPanel } from '../panels/panels/AudioPanel'
 import { Scenery3dPanel } from '../panels/panels/Scenery3dPanel'
 import { ARPreviewPanel } from '../panels/ar/ARPreviewPanel'
 import { CatalogsPanel } from '../panels/panels/CatalogsPanel'
@@ -6826,6 +6825,10 @@ export struct WindowNativeNode {
     // 插件管理和设置共用同一套界面，直达入口只负责选中对应标签。
     if (panel === 'pluginManager') {
       this.configTab = 6
+      panel = 'settings'
+    } else if (panel === 'audio') {
+      // 旧「音频控制」面板已迁入设置页独立标签；保留旧面板名作为兼容直达入口。
+      this.configTab = 9
       panel = 'settings'
     } else if (panel === 'settings' && ((this.configTab >= 4 && this.configTab <= 6) || (this.activePanel === 'more' && routeDirection >= 0))) {
       this.configTab = -1
@@ -14494,6 +14497,7 @@ export struct WindowNativeNode {
         viewSettingsStore: this.viewSettingsStore,
         notificationStore: this.notificationStore,
         keyboardShortcutStore: this.keyboardShortcutStore,
+        audioStore: this.audioStore,
         toolsStore: this.tools,
         remoteControlEnabled: this.remoteControlEnabled,
         remoteControlStatus: this.remoteControlStatus,
@@ -15458,36 +15462,6 @@ export struct WindowNativeNode {
         onSessionImportText: (value: string) => { this.tools.sessionImportText = value },
         onLoadLog: () => { this.tools.loadLog() },
         onCollapseLog: () => { this.tools.logVisible = false }
-      })
-    } else if (this.activePanel === 'audio') {
-      AudioPanel({
-        audioStore: this.audioStore,
-        onToggleMusic: (enabled: boolean) => {
-          this.audioStore.setMusicEnabled(enabled, false)
-          this.flashHint(enabled ? I18n.t('music_on_hint') : I18n.t('music_off_hint'))
-        },
-        onToggleSfx: (enabled: boolean) => {
-          this.audioStore.setSfxEnabled(enabled)
-          this.flashHint(enabled ? I18n.t('sfx_on_hint') : I18n.t('sfx_off_hint'))
-        },
-        onVolumeChange: (value: number) => {
-          this.audioStore.setAudioVolume(value)
-        },
-        onSelectMood: (mood: AetherisMoodId) => {
-          this.audioStore.setAudioMood(mood)
-        },
-        onSelectMaterial: (preset: AetherisMaterialPreset) => {
-          this.audioStore.setAudioMaterial(preset)
-        },
-        onRandomizeDna: () => {
-          this.audioStore.randomizeDna()
-        },
-        onSkipNextAct: () => {
-          this.audioStore.skipNextAct()
-        },
-        onPlayLogo: () => {
-          this.audioStore.playAudioLogo()
-        }
       })
     } else if (this.activePanel.length > 0 && !isPanelContentHandled(this.activePanel)) {
       ConfigFallbackPanel({

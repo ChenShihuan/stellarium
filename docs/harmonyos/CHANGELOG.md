@@ -1,5 +1,17 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2026-12-31] 音频控制整体迁入设置面板独立标签页
+
+- **背景：** 完整音频控制面板原先仅能从「更多 → 脚本与自动化 → 音频控制」进入，入口较深；用户要求将整个音频控制面板迁移到设置面板中，作为单独标签页。
+- **修改文件：** `harmonyos/ets-source/panels/settings/AudioSettingsTab.ets`（新增，承接原 `panels/panels/AudioPanel.ets` 并删除旧文件）、`harmonyos/ets-source/panels/panels/SettingsPanel.ets`、`harmonyos/ets-source/pages/MainWindowNativeNode.ets`、`harmonyos/ets-source/capability/LayerController.ets`、`harmonyos/ets-source/common/derive/actions.ets`、`harmonyos/ets-source/common/derive/labels.ets`、`scripts/test-ohos-settings-audio-tab.mjs`（新增）、`scripts/test-ohos-panel-builders.mjs`、`scripts/test-ohos-audio-catalog.mjs`、`scripts/test-ohos-readable-typography.mjs`、`docs/harmonyos/json/ui-contract-baseline.json`、`docs/harmonyos/CHANGELOG.md`。无网络行为变更。
+- **修改内容：**
+  1. **设置页新增「音频控制」标签（id 9，位于「时间」之后、「管理扩展」之前）：** 完整保留背景音乐/天体与交互音效开关、主音量、千人千面星空音景（调式、材质、换一组、下一乐章、试听星音、星音签名）；标签由设置面板宿主 `Scroll` 统一滚动，音频页不再嵌套 `Scroll`。控件直接通过 `AudioStore` 现有方法同步引擎与持久化，移除原面板回调 props。`LayerController.selectConfigTab` 改用显式标签视觉顺序计算切换方向，避免 id 9 插在 id 3 与 id 6 之间时动画方向反转。
+  2. **移除旧入口并兼容旧路由：** 从 `automationHubActions()` 移除音频项；设置面板接收 `audioStore`；`panelTitleFor` 支持 `configTab === 9` 并移除不可达的 `activePanel === 'audio'` 标题。`setPanel('audio')` 仍保留兼容，归一化为 `settings` 标签 9，旧命令行/历史路由不失效；CLI 面板白名单继续保留 `audio`。
+  3. **同步契约与测试：** 更新 UI 契约基线（39 面板，`audio` 不再是独立 `activePanel`）；新增音频标签迁移测试并更新面板构建器/音频目录/可读字号测试中的文件路径与面板列表。
+- **验证结果：**
+  - 自动化：`test-ohos-settings-audio-tab.mjs`、`test-ohos-panel-builders.mjs`、`test-ohos-more-hubs.mjs`、`test-ohos-audio-catalog.mjs`、`test-ohos-readable-typography.mjs` 共 9 项通过；设置/面板相关测试 49 项通过；`check-ohos-ui-contract.mjs`（39 面板 / 226 静态 id / 85 动态前缀 / 312 锚点 / 496 文件）与 `check-ohos-i18n.mjs` 通过。
+  - 构建与安装：`scripts/build-ohos-hap-windows.ps1 -SkipEngine -SkipResources -Install -Device 192.168.43.1:36717 -NetworkMode online` `BUILD SUCCESSFUL`、`install bundle successfully`、`start ability successfully`；真机 `openUiPanel audio` 后 `ohos-ui-dump` 确认「音频控制」「背景音乐」「天体与交互音效」均可见。
+
 ## [2026-12-31] 暗空条件卡片改以本地实测光污染评分，并修正一键匹配提示与跨地点恢复
 
 - **背景：** 用户反馈位置面板晴空环境卡片（`StargazingIndexCard`）显示「极佳暗夜」，匹配按钮却给出「按 VIIRS B9 匹配肉眼星等」。原因是离线评分在 `realisticStarVisibility=true`（引擎默认）且当前星空设置 `bortleScale`（默认 B3）与当地估算 B9 相差 >1 时改用 `bortleScale` 算分，忽略 VIIRS 实测；而徽标与匹配按钮用 `estimatedBortle`（B9）。卡片定位是提示当地实际光污染并指引一键调整，故将评分基准统一为本地估算。

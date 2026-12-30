@@ -18,6 +18,8 @@ import { NavigationSettingsStore } from '../../state/NavigationSettingsStore'
 import { ViewSettingsStore } from '../../state/ViewSettingsStore'
 import { NotificationStore } from '../../state/NotificationStore'
 import { ToolsStore } from '../../state/ToolsStore'
+import { AudioStore } from '../../state/AudioStore'
+import { AudioSettingsTab } from '../settings/AudioSettingsTab'
 import { EphemerisToggleRow, InformationModeButton, InformationSwitchRow, NavigationSwitchRow } from '../settings/SettingsRows'
 import { SettingsChoiceButton } from '../../common/ui/SettingsChoiceButton'
 import { LanguageRow, DeviceSection } from '../settings/DeviceAndLanguageRows'
@@ -77,6 +79,7 @@ export struct SettingsPanel {
   @ObjectLink viewSettingsStore: ViewSettingsStore
   @ObjectLink notificationStore: NotificationStore
   @ObjectLink keyboardShortcutStore: KeyboardShortcutStore
+  @ObjectLink audioStore: AudioStore
   // 无线控制（内网设备用浏览器/脚本/API 操作星图，含密钥鉴权与 CORS）
   @Prop remoteControlEnabled: boolean
   @Prop @Watch('onRemoteStatusChanged') remoteControlStatus: string
@@ -239,6 +242,7 @@ export struct SettingsPanel {
             { label: I18n.t('c0001'), id: 1 },
             { label: I18n.t('c0002'), id: 2 },
             { label: I18n.t('c0003'), id: 3 },
+            { label: I18n.t('panel_audio_ctrl'), id: 9 },
             { label: I18n.t('more_plugins_manage'), id: 6 },
             { label: I18n.t('settings_view_navigation'), id: 7 },
             { label: I18n.t('c_about'), id: 8 },
@@ -853,6 +857,10 @@ export struct SettingsPanel {
             AboutSection({
               tools: this.toolsStore,
               onOpenUrl: (url: string) => { this.openExternalUrl(url) }
+            })
+          } else if (this.configTab === 9) {
+            AudioSettingsTab({
+              audioStore: this.audioStore
             })
           }
           }.width('100%').padding({ bottom: 24 })

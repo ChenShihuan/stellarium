@@ -8,7 +8,7 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 const catalogPath = path.join(repoRoot, 'harmonyos/ets-source/capability/AudioCatalog.ets')
 const enginePath = path.join(repoRoot, 'harmonyos/ets-source/capability/AudioEngine.ets')
 const storePath = path.join(repoRoot, 'harmonyos/ets-source/state/AudioStore.ets')
-const panelPath = path.join(repoRoot, 'harmonyos/ets-source/panels/panels/AudioPanel.ets')
+const panelPath = path.join(repoRoot, 'harmonyos/ets-source/panels/settings/AudioSettingsTab.ets')
 const repoPath = path.join(repoRoot, 'harmonyos/ets-source/state/SettingsRepository.ets')
 
 const catalogSrc = fs.readFileSync(catalogPath, 'utf8')
@@ -38,11 +38,11 @@ assert.match(engineSrc, /AudioChannel\.CHANNEL_2/, 'AudioEngine fallback must be
 assert.match(engineSrc, /FALLBACK_IDLE_RELEASE_SAMPLES/, 'AudioEngine fallback must auto-release when idle')
 assert.doesNotMatch(engineSrc, /Sky\s*Guide/i, 'AudioEngine must not reference third-party app names')
 
-// 3. Verify AudioStore / SettingsRepository / AudioPanel independent SFX wiring
+// 3. Verify AudioStore / SettingsRepository / AudioSettingsTab independent SFX wiring
 assert.match(storeSrc, /sfxEnabled:\s*boolean\s*=\s*true/, 'AudioStore must track sfxEnabled')
 assert.match(storeSrc, /setSfxEnabled\(/, 'AudioStore must expose setSfxEnabled')
 assert.match(settingsSrc, /sfxEnabled:\s*boolean/, 'SettingsRepository must persist sfxEnabled')
 assert.match(settingsSrc, /audioVolume:\s*number/, 'SettingsRepository must persist audioVolume')
-assert.match(panelSrc, /I18n\.t\('audio_sfx_toggle'\)/, 'AudioPanel must expose independent SFX toggle')
+assert.match(panelSrc, /I18n\.t\('audio_sfx_toggle'\)/, 'AudioSettingsTab must expose independent SFX toggle')
 
 console.log('Audio framework static & architectural checks PASSED.')

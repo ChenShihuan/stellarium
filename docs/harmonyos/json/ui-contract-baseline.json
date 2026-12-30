@@ -304,7 +304,6 @@
     "panels/panels/AngleMeasurePanel.ets",
     "panels/panels/ArchaeoLinesPanel.ets",
     "panels/panels/AstronomyCalendarPanel.ets",
-    "panels/panels/AudioPanel.ets",
     "panels/panels/CalendarsPanel.ets",
     "panels/panels/CatalogsPanel.ets",
     "panels/panels/CommandsPanel.ets",
@@ -349,6 +348,7 @@
     "panels/search/SearchSuggestions.ets",
     "panels/sensors/GyroCalibPanel.ets",
     "panels/settings/AboutSection.ets",
+    "panels/settings/AudioSettingsTab.ets",
     "panels/settings/DeviceAndLanguageRows.ets",
     "panels/settings/HapticSection.ets",
     "panels/settings/KeyboardShortcutSection.ets",
@@ -494,7 +494,6 @@
     "ar",
     "archaeoLines",
     "astro",
-    "audio",
     "automationHub",
     "calendar",
     "calendars",
@@ -848,7 +847,7 @@
   ],
   "totalIdAnchors": 312,
   "count": {
-    "panels": 40,
+    "panels": 39,
     "staticIds": 226,
     "dynamicIdPrefixes": 85,
     "totalIdAnchors": 312
