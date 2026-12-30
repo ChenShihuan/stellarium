@@ -2,6 +2,7 @@ import { I18n } from './I18n'
 import { AstronomyCalendarEvent, CalendarMonth, CalendarNativeResponse, calendarMonth, calendarNativeEvents, calendarQuery } from '../state/AstronomyCalendarEvent'
 import { AstronomySubscriptionCategory, AstronomySubscriptionFeed } from '../qability/AstronomySubscriptionPolicy'
 import { RemoteCalendarEntry } from '../state/RemoteCalendarFeed'
+import { SATELLITE_PASS_WATCHLIST_DEFAULT_IDS, SATELLITE_PASS_WATCHLIST_MAX_TOTAL } from '../common/derive/satellitePassWatchlist'
 
 export interface SubscriptionObserver {
   key: string
@@ -186,9 +187,10 @@ export class AstronomySubscriptionFeedLoader {
       return { events: events, generatedAt: Date.now() }
     }
     const observer = await this.hooks.observer()
-    const satelliteIds = observer?.satelliteIds ?? ['25544', '48274']
-    if (!observer || !observer.key.trim() || satelliteIds.length === 0 || satelliteIds.length > 8) {
-      throw new Error('A chosen observer and one to eight satellite IDs are required')
+    const satelliteIds = observer?.satelliteIds ?? SATELLITE_PASS_WATCHLIST_DEFAULT_IDS.slice()
+    if (!observer || !observer.key.trim() || satelliteIds.length === 0 ||
+      satelliteIds.length > SATELLITE_PASS_WATCHLIST_MAX_TOTAL) {
+      throw new Error('A chosen observer and one to nine satellite IDs are required')
     }
     const satCacheKey = observer.key + '|' + satelliteIds.join(',')
     const satCached = this.satelliteCache.get(satCacheKey)
@@ -197,8 +199,13 @@ export class AstronomySubscriptionFeedLoader {
       return { events: this.appendLocalTransitEvents(validEvents, from, until), generatedAt: Date.now(), observerKey: observer.key }
     }
     const generation = this.cacheGeneration
-    for (const id of satelliteIds) {
-      if (!/^\d{1,9}$/.test(id)) throw new Error('Invalid NORAD ID')
+    for (let index = 0; index < satelliteIds.length; index++) {
+      const id = satelliteIds[index]
+      const isDefault = SATELLITE_PASS_WATCHLIST_DEFAULT_IDS.indexOf(id) >= 0
+      if (!/^\d{1,9}$/.test(id)) {
+        if (isDefault) throw new Error('Invalid NORAD ID')
+        continue
+      }
       const response = await this.hooks.request('getSatellitePasses', JSON.stringify({
         id: id, hours: 48, limit: 32, minElevation: 10, visibleOnly: true,
         startJD: from / 86400000 + 2440587.5
@@ -207,14 +214,24 @@ export class AstronomySubscriptionFeedLoader {
         throw new Error('Satellite subscriptions unavailable: explicit_epoch_prediction_unsupported')
       }
       const data = response.satellitePasses
+      // 默认三颗（ISS/天宫/哈勃）缺失或过期时保持失败封闭；自定义卫星单颗不可用则跳过，避免拖垮整套提醒。
       if (!response.ok || !data || data.satelliteId !== id || !data.orbitValid || data.dataStatus !== 'local' ||
-        typeof data.calculatedAt !== 'string' || !Array.isArray(data.passes)) throw new Error('Satellite predictions unavailable or stale')
+        typeof data.calculatedAt !== 'string' || !Array.isArray(data.passes)) {
+        if (isDefault) throw new Error('Satellite predictions unavailable or stale')
+        continue
+      }
       const timestamp = /(?:Z|[+-]\d{2}:\d{2})$/.test(data.calculatedAt) ? data.calculatedAt : data.calculatedAt + 'Z'
       const calculatedAt = Date.parse(timestamp)
-      if (!Number.isFinite(calculatedAt) || Math.abs(calculatedAt - from) > 120000) throw new Error('Satellite prediction uses simulation time')
+      if (!Number.isFinite(calculatedAt) || Math.abs(calculatedAt - from) > 120000) {
+        if (isDefault) throw new Error('Satellite prediction uses simulation time')
+        continue
+      }
       for (const pass of data.passes) {
         if (!pass || pass.visible !== true || pass.ongoing === true) continue
-        if (!Number.isFinite(pass.startJD)) throw new Error('Invalid satellite pass time')
+        if (!Number.isFinite(pass.startJD)) {
+          if (isDefault) throw new Error('Invalid satellite pass time')
+          continue
+        }
         const targetJD = (typeof pass.peakJD === 'number' && Number.isFinite(pass.peakJD)) ? pass.peakJD : pass.startJD
         const at = Math.round((targetJD - 2440587.5) * 86400000)
         if (at <= from || at >= until) continue

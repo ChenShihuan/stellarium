@@ -24,7 +24,6 @@ import { LanguageRow, DeviceSection } from '../settings/DeviceAndLanguageRows'
 import { AboutSection } from '../settings/AboutSection'
 import { NotificationSection } from '../settings/NotificationSection'
 import { PermissionManagementSection } from '../settings/PermissionManagementSection'
-import { AstronomyReminderItem } from '../../qability/AstronomyReminderService'
 import { NotificationTopicId, SubscriptionPresetId } from '../../qability/AstronomyNotificationTiming'
 import { HapticSection } from '../settings/HapticSection'
 import { KeyboardShortcutSection } from '../settings/KeyboardShortcutSection'
@@ -140,9 +139,6 @@ export struct SettingsPanel {
   confirmPrivacyRevocation: () => void = () => {}
   requestNotificationAccess: () => void = () => {}
   openAstronomyCalendar: () => void = () => {}
-  refreshReminders: () => void = () => {}
-  previewReminder: (item: AstronomyReminderItem) => void = () => {}
-  cancelReminder: (id: number) => void = () => {}
   @Prop hapticEnabled: boolean = false
   @Prop hapticAvailable: boolean = false
   @Prop hapticFailed: boolean = false
@@ -165,6 +161,7 @@ export struct SettingsPanel {
   toggleDigest: (enabled: boolean) => void = () => {}
   toggleNotificationTopic: (topic: NotificationTopicId, enabled: boolean) => void = () => {}
   toggleInAppSatellitePassAlert: (enabled: boolean) => void = () => {}
+  openSatellitePassWatchlist: () => void = () => {}
   toggleNotificationHighlightOnly: (enabled: boolean) => void = () => {}
   applyNotificationPreset: (presetId: SubscriptionPresetId) => void = () => {}
   setNotificationTimingMode: (mode: string) => void = () => {}
@@ -185,7 +182,6 @@ export struct SettingsPanel {
   startDarkAdaptLiveView: () => void = () => {}
   stopLiveView: () => void = () => {}
   previewSatPassCard: () => void = () => {}
-  clearAstronomyReminders: () => void = () => {}
   keyboardShortcutQueryChange: (value: string) => void = () => {}
   keyboardShortcutSelectChange: (item: KeyboardShortcutItem) => void = () => {}
   keyboardShortcutPrimaryChange: (value: string) => void = () => {}
@@ -297,20 +293,13 @@ export struct SettingsPanel {
             NotificationSection({
               notificationEnabled: this.notificationStore.astronomyNotificationEnabled,
               notificationBusy: this.notificationStore.astronomyNotificationBusy,
-              reminderCount: this.notificationStore.astronomyReminderCount,
               statusText: this.notificationStore.astronomyNotificationStatus,
-              reminders: this.notificationStore.astronomyReminders,
-              reminderListLoaded: this.notificationStore.astronomyReminderListLoaded,
-              reminderListError: this.notificationStore.astronomyReminderListError,
               preferencesBusy: this.notificationStore.notificationPreferencesBusy,
               preferencesError: this.notificationStore.notificationPreferencesError,
               astronomySubscriptionStatus: this.notificationStore.astronomySubscriptionStatus,
               satelliteSubscriptionStatus: this.notificationStore.satelliteSubscriptionStatus,
               cloudPushStatus: this.notificationStore.cloudPushStatus,
               onOpenCalendar: () => this.openAstronomyCalendar(),
-              onRefreshReminders: () => this.refreshReminders(),
-              onPreviewReminder: (item: AstronomyReminderItem) => this.previewReminder(item),
-              onCancelReminder: (id: number) => this.cancelReminder(id),
               onRequestAccess: () => { this.requestNotificationAccess() },
               onScheduleNextSolarTerm: () => { this.scheduleNextSolarTermReminder() },
               onScheduleNextMoonPhase: () => { this.scheduleNextMoonPhaseReminder() },
@@ -328,6 +317,7 @@ export struct SettingsPanel {
               topicRocket: this.notificationStore.topicRocket,
               topicTransient: this.notificationStore.topicTransient,
               inAppSatellitePassAlertEnabled: this.notificationStore.inAppSatellitePassAlertEnabled,
+              satellitePassCustomCount: this.notificationStore.satellitePassCustom.length,
               subscriptionHighlightOnly: this.notificationStore.subscriptionHighlightOnly,
               timingMode: this.notificationStore.timingMode,
               regionId: this.notificationStore.regionId,
@@ -342,6 +332,7 @@ export struct SettingsPanel {
               onToggleDigest: (v: boolean) => { this.toggleDigest(v) },
               onToggleTopic: (topic: NotificationTopicId, v: boolean) => { this.toggleNotificationTopic(topic, v) },
               onToggleInAppSatellitePassAlert: (v: boolean) => { this.toggleInAppSatellitePassAlert(v) },
+              onOpenSatellitePassWatchlist: () => { this.openSatellitePassWatchlist() },
               onToggleHighlightOnly: (v: boolean) => { this.toggleNotificationHighlightOnly(v) },
               onApplyPreset: (presetId: SubscriptionPresetId) => { this.applyNotificationPreset(presetId) },
               onTimingModeChange: (mode: string) => { this.setNotificationTimingMode(mode) },
@@ -360,8 +351,7 @@ export struct SettingsPanel {
               onStartSatLiveView: () => { this.startSatLiveView() },
               onStartDarkAdaptLiveView: () => { this.startDarkAdaptLiveView() },
               onStopLiveView: () => { this.stopLiveView() },
-              onPreviewSatPassCard: () => { this.previewSatPassCard() },
-              onClearReminders: () => { this.clearAstronomyReminders() }
+              onPreviewSatPassCard: () => { this.previewSatPassCard() }
             })
             Row().width('100%').height(0.5).backgroundColor(this.c.border).margin({ top: 5, bottom: 8 })
             Text(I18n.t('settings_section_privacy'))

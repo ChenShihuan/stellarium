@@ -1,3 +1,5 @@
+import type { SatellitePassWatchlistEntry } from '../common/derive/satellitePassWatchlist'
+
 export type AstronomyReminderKind = 'timer' | 'calendar' | 'alarm'
 
 export interface AstronomyRoute {
@@ -45,9 +47,31 @@ export interface NotificationPreferenceSnapshot {
   topicRocket?: boolean
   topicTransient?: boolean
   inAppSatellitePassAlertEnabled?: boolean
+  satellitePassCustom?: SatellitePassWatchlistEntry[]
   highlightOnly?: boolean
   timingMode?: string
   regionId?: string
+}
+
+function validWatchlistEntry(value: unknown): boolean {
+  if (!record(value)) return false
+  if (typeof value.id !== 'string' || !/^\d{1,9}$/.test(value.id)) return false
+  if (!text(value.name, 192)) return false
+  if (value.englishName !== undefined && !text(value.englishName, 192, true)) return false
+  return true
+}
+
+function validWatchlistEntries(value: unknown): boolean {
+  if (value === undefined) return true
+  if (!Array.isArray(value) || value.length > 6) return false
+  const seen = new Set<string>()
+  for (let i = 0; i < value.length; i++) {
+    if (!validWatchlistEntry(value[i])) return false
+    const id = (value[i] as SatellitePassWatchlistEntry).id
+    if (seen.has(id)) return false
+    seen.add(id)
+  }
+  return true
 }
 
 export function validNotificationPreferences(value: unknown): value is NotificationPreferenceSnapshot {
@@ -62,6 +86,7 @@ export function validNotificationPreferences(value: unknown): value is Notificat
     (value.topicRocket === undefined || typeof value.topicRocket === 'boolean') &&
     (value.topicTransient === undefined || typeof value.topicTransient === 'boolean') &&
     (value.inAppSatellitePassAlertEnabled === undefined || typeof value.inAppSatellitePassAlertEnabled === 'boolean') &&
+    validWatchlistEntries(value.satellitePassCustom) &&
     (value.highlightOnly === undefined || typeof value.highlightOnly === 'boolean') &&
     (value.timingMode === undefined || value.timingMode === 'smart' || value.timingMode === 'day_before' || value.timingMode === 'just_in_time') &&
     (value.regionId === undefined || (typeof value.regionId === 'string' && value.regionId.length <= 64)) &&

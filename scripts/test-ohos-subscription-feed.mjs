@@ -11,9 +11,10 @@ const plain = name => stripTypeScriptTypes(readFileSync(new URL(name, root), 'ut
   .replaceAll('export ', ''));
 // Calendar event parsing needs the real copy helpers (solar-term / moon-phase / eclipse bodies).
 const calendar = plain('state/AstronomyCalendarText.ts') + plain('state/AstronomyCalendarEvent.ts');
+const watchlist = plain('common/derive/satellitePassWatchlist.ts');
 const loader = plain('capability/AstronomySubscriptionFeed.ets');
 const languageState = { value: 'en' };
-const Loader = new Function('I18n', 'calendarText', 'calendarSolarTermTitle', 'calendarMoonPhaseTitle', calendar + loader + ';return AstronomySubscriptionFeedLoader')(
+const Loader = new Function('I18n', 'calendarText', 'calendarSolarTermTitle', 'calendarMoonPhaseTitle', calendar + watchlist + loader + ';return AstronomySubscriptionFeedLoader')(
   { getLanguage: () => languageState.value }, (language, zh, en) => en, () => 'Solar term', () => 'Moon phase');
 
 function monthFixture() {
@@ -182,11 +183,70 @@ test('missing observer, stale TLE, stale simulation clock and observer changes f
   }
 });
 
-test('default satellite set includes both stations and fails honestly if one is absent', async () => {
+test('default satellite set includes both stations and Hubble and fails honestly if one is absent', async () => {
   const { feed, state, from } = satelliteFixture();
   delete state.observer.satelliteIds;
   await assert.rejects(feed.load('satellite', from, from + 86400000));
   assert.deepEqual(state.calls.map(call => call.payload.id), ['25544', '48274']);
+});
+
+test('default satellite set requests ISS, CSS and Hubble when no override is provided', async () => {
+  const from = Date.now();
+  const passAt = from + 3600000;
+  const calls = [];
+  const feed = new Loader({
+    observer: async () => ({ key: 'earth:chosen:1,2,3' }),
+    request: async (command, payload) => {
+      const query = JSON.parse(payload);
+      calls.push(query);
+      return {
+        ok: true,
+        satellitePasses: {
+          satelliteId: query.id, name: query.id, englishName: query.id,
+          calculatedAt: new Date(from).toISOString(), orbitValid: true, dataStatus: 'local',
+          passes: query.id === '20580' ? [{ startJD: passAt / 86400000 + 2440587.5, visible: true, ongoing: false }] : []
+        }
+      };
+    }
+  });
+  const result = await feed.load('satellite', from, from + 2 * 86400000);
+  assert.deepEqual(calls.map(call => call.id), ['25544', '48274', '20580']);
+  assert.equal(result.events.length, 1);
+  assert.equal(result.events[0].satCatalogId, '20580');
+});
+
+test('custom satellite IDs are appended, capped at nine, and single stale custom satellites do not break the feed', async () => {
+  const from = Date.now();
+  const passAt = from + 3600000;
+  const calls = [];
+  const feed = new Loader({
+    observer: async () => ({ key: 'earth:chosen:1,2,3', satelliteIds: ['25544', '48274', '20580', '33591'] }),
+    request: async (command, payload) => {
+      const query = JSON.parse(payload);
+      calls.push(query);
+      if (query.id === '33591') {
+        return { ok: true, satellitePasses: { satelliteId: '33591', name: 'NOAA 19', englishName: 'NOAA 19', calculatedAt: new Date(from).toISOString(), orbitValid: true, dataStatus: 'stale', passes: [] } };
+      }
+      return {
+        ok: true,
+        satellitePasses: {
+          satelliteId: query.id, name: query.id, englishName: query.id,
+          calculatedAt: new Date(from).toISOString(), orbitValid: true, dataStatus: 'local',
+          passes: query.id === '20580' ? [{ startJD: passAt / 86400000 + 2440587.5, visible: true, ongoing: false }] : []
+        }
+      };
+    }
+  });
+  const result = await feed.load('satellite', from, from + 2 * 86400000);
+  assert.deepEqual(calls.map(call => call.id), ['25544', '48274', '20580', '33591']);
+  assert.equal(result.events.length, 1);
+  assert.equal(result.events[0].satCatalogId, '20580');
+
+  const tooMany = new Loader({
+    observer: async () => ({ key: 'earth:chosen:1,2,3', satelliteIds: ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10'] }),
+    request: async () => { throw new Error('must not request'); }
+  });
+  await assert.rejects(tooMany.load('satellite', from, from + 2 * 86400000));
 });
 
 test('unsupported explicit epoch never falls back to the mutating legacy prediction', async () => {

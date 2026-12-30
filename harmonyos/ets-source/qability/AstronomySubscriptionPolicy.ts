@@ -12,6 +12,9 @@ import { isSatelliteTransitKind } from '../common/derive/satelliteTransitCalenda
 
 export type AstronomySubscriptionCategory = 'astronomy' | 'satellite'
 
+export const ASTRONOMY_SUBSCRIPTION_CANDIDATE_LIMIT: number = 6
+export const SATELLITE_SUBSCRIPTION_CANDIDATE_LIMIT: number = 12
+
 export interface AstronomySubscriptionFeed {
   events: AstronomyCalendarEvent[]
   generatedAt: number
@@ -20,6 +23,13 @@ export interface AstronomySubscriptionFeed {
 
 function isSatelliteSubscriptionEvent(event: AstronomyCalendarEvent): boolean {
   return event.kind === 'satellite-pass' || isSatelliteTransitKind(event.kind)
+}
+
+function satelliteAlertEventKey(event: AstronomyCalendarEvent): string {
+  const direct = (event.satCatalogId ?? '').trim()
+  if (direct.length > 0) return direct
+  const meta = event.satelliteTransit
+  return meta !== undefined ? (meta.satelliteId ?? '').trim() : ''
 }
 
 export function topicFlagsFromPreferences(preferences: NotificationPreferenceSnapshot): SubscriptionTopicFlags {
@@ -90,7 +100,33 @@ export function subscriptionCandidates(feed: AstronomySubscriptionFeed, category
     seen.add(key)
     selected.push(event)
   }
+  if (category === 'satellite') {
+    // 卫星过境/凌掩：先保证 watchlist 内每颗卫星至少保留最近一场，再按时间补足上限，
+    // 避免默认 3 颗 + 最多 6 颗自定义（共 9 颗）时早段过境挤掉其它卫星的提醒。
+    const sorted: AstronomyCalendarEvent[] = selected.slice().sort((left: AstronomyCalendarEvent, right: AstronomyCalendarEvent) =>
+      left.at - right.at)
+    const chosen: AstronomyCalendarEvent[] = []
+    const chosenKeys: Set<string> = new Set<string>()
+    const coveredSatellites: Set<string> = new Set<string>()
+    for (let i = 0; i < sorted.length && chosen.length < SATELLITE_SUBSCRIPTION_CANDIDATE_LIMIT; i++) {
+      const event = sorted[i]
+      const satKey = satelliteAlertEventKey(event)
+      if (satKey.length === 0 || coveredSatellites.has(satKey)) continue
+      coveredSatellites.add(satKey)
+      chosenKeys.add(event.kind + ':' + event.id + ':' + Math.floor(event.at / 1000))
+      chosen.push(event)
+    }
+    for (let i = 0; i < sorted.length && chosen.length < SATELLITE_SUBSCRIPTION_CANDIDATE_LIMIT; i++) {
+      const event = sorted[i]
+      const key = event.kind + ':' + event.id + ':' + Math.floor(event.at / 1000)
+      if (chosenKeys.has(key)) continue
+      chosenKeys.add(key)
+      chosen.push(event)
+    }
+    return chosen.sort((left: AstronomyCalendarEvent, right: AstronomyCalendarEvent) => left.at - right.at)
+  }
   return selected.sort((left: AstronomyCalendarEvent, right: AstronomyCalendarEvent) =>
     Number(left.kind === 'solar-term') - Number(right.kind === 'solar-term') || left.at - right.at)
-    .slice(0, 6).sort((left: AstronomyCalendarEvent, right: AstronomyCalendarEvent) => left.at - right.at)
+    .slice(0, ASTRONOMY_SUBSCRIPTION_CANDIDATE_LIMIT)
+    .sort((left: AstronomyCalendarEvent, right: AstronomyCalendarEvent) => left.at - right.at)
 }

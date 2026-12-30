@@ -5,11 +5,12 @@
 ## 1. 通道、范围与持久化
 
 - **本地代理提醒（`reminderAgentManager`）**：负责天象自动订阅、卫星过境/凌掩自动订阅以及用户手动预约的单场提醒；离线计算与调度，系统到点触发。
-- **应用内卫星过境浮窗**：打开应用时若 30 分钟内有 ISS/天宫可见过境，在星图上方弹出 3D 过境卡；不依赖系统通知权限，独立于订阅开关。
+- **应用内卫星过境浮窗**：打开应用时若 30 分钟内有提醒名单内的卫星过境，在星图上方弹出 3D 过境卡；不依赖系统通知权限，独立于订阅开关。
+- **卫星过境提醒名单（watchlist）**：默认固定为国际空间站 ISS（`25544`）、中国空间站天宫（`48274`）、哈勃空间望远镜（`20580`）；用户可在卫星插件面板「高级设置 → 过境提醒卫星名单」从本地目录搜索添加最多 6 颗自定义卫星（总计不超过 9 颗），设置页通知区最底部保留独立「过境提醒卫星名单」入口 item（`settingsOpenSatPassWatchlist`）直链跳转，并提示仅 48h 内可见过境且不在静默时段时会生成提醒。应用内浮窗、本地代理提醒及 `getTonightEvents` 近 48h 过境（天象日历/桌面卡片）统一使用该名单；星链列车展示与订阅维持现状；云端续接仍仅覆盖 ISS/天宫。
 - **华为 Push 云端订阅（`CloudPushSubscriptionService`）**：负责火箭发射、亮彗星/极光等突发动态、本地权限受限时的流星雨兜底，以及空间站过境的云端续接；需用户开启对应主题并同意隐私协议。
 - 三通道互不冒充：云端推送失败不影响本地提醒；本地通知失败不会伪造云端成功。
 - 新安装默认所有自动订阅与云端主题关闭；偏好文件 `stellarium_astronomy_reminders`、键 `manual_preferences_v1`，带 `subscriptionsVersion:1`。旧版手动偏好迁移时关闭自动订阅分类，保留静默时段与提前量等用户设置；非法或损坏偏好读取失败并阻止排程，不回退为“已开启”。
-- 默认策略：`timingMode='smart'`、静默 22:30–06:30 且仅限卫星（`dndEnabled=true`、`dndSatelliteOnly=true`）、卫星提前量 `passLeadMinutes=10`、应用内浮窗开启、通知默认跟随当前地球观测位置（`regionId` 读取时归一为 `follow`）。
+- 默认策略：`timingMode='smart'`、静默 22:30–06:30 且仅限卫星（`dndEnabled=true`、`dndSatelliteOnly=true`）、卫星提前量 `passLeadMinutes=10`、应用内浮窗开启、自定义过境卫星名单为空、通知默认跟随当前地球观测位置（`regionId` 读取时归一为 `follow`）。
 
 ## 2. 模块与编排
 
@@ -18,13 +19,18 @@
 | `state/NotificationStore.ets` | `@Observed` 状态：授权、偏好/主题/时机/静默、分类订阅结果、云端状态、提醒列表与规范化事件 ID |
 | `capability/NotificationController.ets` | 偏好串行读写与回滚、授权、订阅对账（revision/防抖/单飞）、手动提醒、提醒列表与小组件同步、云端同步节流 |
 | `capability/AstronomySubscriptionFeed.ets` | 天象月历与卫星过境/凌掩/星链列车订阅源加载、缓存、失效代际、观察者一致性检查 |
-| `qability/AstronomySubscriptionPolicy.ts` | 远程消息门禁、候选校验/去重/优先级/上限、主题映射 |
+| `capability/SatellitePassWatchlistController.ets` | 卫星插件面板「过境提醒卫星名单」目录搜索（`getSatellites`，防抖/序号）、添加/删除与 6 颗上限校验 |
+| `common/derive/satellitePassWatchlist.ts` | 纯规则：默认 3 颗固定名单、自定义归一化/去重/上限、`watchlistSatelliteIds()`、浮窗过境过滤（星链列车与凌掩不受过滤） |
+| `qability/AstronomySubscriptionPolicy.ts` | 远程消息门禁、候选校验/去重/优先级/上限（天象 6 / 卫星 12）、主题映射 |
 | `qability/AstronomyNotificationTiming.ts` | 预设、主题归属、高亮事件判定、提醒时机/文案（智能窗口、提前一天、临场 1 小时） |
 | `qability/AstronomyNotificationPolicy.ts` | 提醒/普通通知校验、路径规范化、指纹/事件键、静默判定、系统错误码映射 |
 | `qability/AstronomyReminderService.ets`、`AstronomyReminderMetadata.ts` | 发布/替换/核验/取消代理提醒，持久化所有权日志、旧记录保护、诊断 |
 | `qability/AstronomyNotificationService.ets` | 普通本地通知发布/取消/授权与系统状态查询 |
 | `capability/CloudPushSubscriptionService.ets` | Push 订阅同步/退订、摘要去重、粗粒度坐标与本地覆盖时间计算 |
-| `panels/settings/NotificationSection.ets` | 设置页通知区：主题/预设/高亮、应用内浮窗、时机/静默/提前量、已注册提醒列表 |
+| `panels/settings/NotificationSection.ets` | 设置页通知区：主题/预设/高亮、应用内浮窗、时机/静默/提前量、通知区最底部独立「过境提醒卫星名单」直链 item（已移除「已注册提醒」列表 UI） |
+| `panels/satellite/SatellitePassWatchlistSection.ets` | 卫星插件面板内的过境提醒卫星名单详细设置（默认 3 颗固定 + 自定义搜索/增删，最多 6 颗；含 48h 可见过境/静默时段提醒生成条件提示） |
+
+> 设置页已移除「已注册提醒」列表 UI（刷新/查看/取消/清除全部）；底层 `NotificationController` 订阅对账/提醒列表与手动提醒、日历详情手动预约/取消、小组件提醒同步及 CLI `getAstronomyReminders` / `cancelAstronomyReminder` / `clearAstronomyReminders` 均保留。
 
 - 偏好保存：串行写队列 `preferenceQueue`，写入前递增 `subscriptionRevision` 并记录待对账分类；落盘/刷新失败回滚到上次已保存值并显示错误。写入成功后在防抖时间触发对账与云端同步。
 - 对账：`reconcileSubscriptions` 按分类加载系统已注册提醒、读取系统通知状态与隐私同意，再加载订阅源并计算候选；前台、隐私同意、隐私缓存与 revision 在异步前后重复校验，过期请求不得发布。并发刷新合并为单飞；被忙碌操作挡住或退后台的刷新保留 `subscriptionRequested`，在前台/操作结束后恢复一次，不做定时轮询或后台自重试。
@@ -41,19 +47,19 @@
 
 ### 3.2 卫星（`satellite`）
 
-- 必须取得有效地球观测者（`getObserverInfo` 返回地球、有限经纬高）；观察者键为 `纬度(5位小数):经度(5位小数):海拔(取整)`。默认卫星 ID 为 `['25544','48274']`，允许 1–8 个纯数字 NORAD ID。
-- 对每颗卫星以真实时间调用 `getSatellitePasses`，payload 为 `{id,hours:48,limit:32,minElevation:10,visibleOnly:true,startJD}`；`startJD` 由真实起算时间换算，原生 `Satellite::getPassPredictionsAtEpoch()` 以只读方式独立推演（OEM 优先、窗口外回退 TLE/SGP4，不改共享模拟时钟或星历缓存）。旧 UI 无 `startJD` 的模拟时间接口保持不变。
+- 必须取得有效地球观测者（`getObserverInfo` 返回地球、有限经纬高）；观察者键为 `纬度(5位小数):经度(5位小数):海拔(取整)`。默认卫星 ID 为 `['25544','48274','20580']`（ISS、天宫、哈勃），可由观察者 `satelliteIds` 追加自定义 satellite watchlist，允许 1–9 个纯数字 NORAD ID（默认 3 + 自定义最多 6）。
+- 对每颗卫星以真实时间调用 `getSatellitePasses`，payload 为 `{id,hours:48,limit:32,minElevation:10,visibleOnly:true,startJD}`；`startJD` 由真实起算时间换算，原生 `Satellite::getPassPredictionsAtEpoch()` 以只读方式独立推演（OEM 优先、窗口外回退 TLE/SGP4，不改共享模拟时钟或星历缓存）。默认三颗缺失/过期/模拟时间仍失败封闭；自定义卫星单颗缺失/`stale`/`invalid_orbit`/无效返回值仅跳过该颗，不拖垮整套卫星提醒。旧 UI 无 `startJD` 的模拟时间接口保持不变。
 - loader 仍保留对 `reason:'explicit_epoch_prediction_unsupported'` 的失败封闭分支：遇到该错误直接失败，绝不省略 `startJD` 回退到会修改共享状态的旧预测器。该分支是兼容保护，不代表当前原生未实现只读显式历元预测（详见 [SATELLITE.md](SATELLITE.md)）。
 - 响应必须 `ok:true`、`satelliteId` 与请求一致、`orbitValid:true`、`dataStatus==='local'`、`calculatedAt` 距真实起算时间 ≤120 秒且 `passes` 为数组；`stale`、`invalid_orbit`、使用模拟时间或计算期间观察者变化均明确失败，不编造过境。
 - 只接受 `visible:true` 且非 `ongoing`、峰值（优先 `peakJD`，缺省回退 `startJD`）位于 `[from,until)` 内的事件；事件 ID 为 `pass:<norad>:<observer.key>:<floor(峰值秒)>`，`panel:'satellites'`、`tab:0`、`kind:'satellite-pass'`，保留开始/结束时间与最高仰角；单星 48 小时窗口、缓存键 `observer.key|ids`、TTL 3 分钟、LRU 4 条，加载结束后再次确认观察者键未变。
-- 星链列车作为附加项：`getStarlinkTrainPasses`（48 小时、最低仰角 20°）只保留 `isTrain`、可见、最高仰角 ≥20° 的批次，每批次取最高一场；失败不影响空间站主链。
+- 星链列车作为附加项维持现状：`getStarlinkTrainPasses`（48 小时、最低仰角 20°）只保留 `isTrain`、可见、最高仰角 ≥20° 的批次，每批次取最高一场；失败不影响空间站主链。星链列车不参与 watchlist 过滤（应用内浮窗与订阅行为保持既有实现）。
 - 合并本地保存的卫星凌掩/凌日：只取当前站点重算/保存且 `localVisible:true`、未被隐藏的记录；在候选选择前应用 `applySatelliteAlertPriority()`——同一卫星的合格本地可见凌掩落在过境窗口内时移除该过境（多个保存条件按物理 ID 去重），只提醒凌掩，不降级补发过境；凌掩不再本地可见或过期后过境恢复。
 
 ## 4. 候选、主题与时机
 
 - 分类 `astronomy` 与 `satellite` 分开；天象主开关管理 `topicMeteor/Planet/Moon/SolarTerm`，卫星过境单独管理，火箭发射（受 `ROCKET_LAUNCH_FEATURE_ENABLED` 门控）与突发天象为云端主题。`highlightOnly` 只把本地天象限定到重大事件，并随云端请求上传；本地卫星候选不受高亮过滤。
 - 预设：`recommended`（流星、行星、月相、卫星、突发，智能窗口、仅卫星静默）、`stations`（仅卫星）、`dark_sky`（不带卫星，提前一天）、`paused`（全部关闭）；应用预设设置主题与时机（`paused`/`stations` 不改时机），不覆盖用户的静默时段与卫星提前量。预设同步也受通知授权门禁。
-- `subscriptionCandidates()` 校验 feed 结构、`generatedAt` 距当前 ≤5 分钟、卫星 `observerKey`、分类隔离及 `jd/at` 误差 ≤1 秒；去重键 `kind:id:floor(at/1000)`，要求 `fireAt > now+30000` 且事件未超过 `until`。每分类最多保留 6 条：非节气优先于节气、各自按实际时间排序，截断后再按时间排序。
+- `subscriptionCandidates()` 校验 feed 结构、`generatedAt` 距当前 ≤5 分钟、卫星 `observerKey`、分类隔离及 `jd/at` 误差 ≤1 秒；去重键 `kind:id:floor(at/1000)`，要求 `fireAt > now+30000` 且事件未超过 `until`。天象分类最多保留 6 条（非节气优先于节气、各自按实际时间排序）；卫星分类最多保留 12 条，先为名单内每颗卫星保留最近一场（按 `satCatalogId` / `satelliteTransit.satelliteId` 去重），再按实际时间补足上限，最后按时间排序。
 - 时机：`smart` 按事件类型选择最佳观测窗口（如日月食提前一天 18:30 或临场 30 分钟、流星雨极大 19:00、满月 17:30、节气 09:00、行星冲合/大距按观测时段）；`day_before` 统一前一日 19:00；`just_in_time` 事件前 1 小时。卫星过境与凌掩使用 `passLeadMinutes`（0–60，默认 10）提前量并附目标/地点/来源/置信度文案，太阳凌日附滤光安全提示。
 - 静默：卫星过境/凌掩在提醒时刻落入静默时直接跳过（`skippedByQuietHours`），不顺延；天文事件在 `dndSatelliteOnly=false` 时由时机引擎移到静默前安全窗口（优先前一日 19:30，其次静默前 30 分钟/结束后 15 分钟），无法移出则跳过。用户从日历手动预约的单场提醒不受静默时段限制。
 - 定时发布统一按分钟向下取整后再检查“必须晚于当前 30 秒”，最多可早于事件 59.999 秒触发；原始事件时刻、JD、事件标识与落地路由保持精确。该分钟截断是应用发布策略，不冒充系统 API 契约。
@@ -98,7 +104,7 @@
 - 冷启动/重启：从系统提醒列表与 journal 恢复所有权和路由，不重复发布；系统已删除的条目清理所有权记录。`list()` 合并桌面小组件预约条目（按 reminderId 映射 eventId/source），同步回写小组件提醒集合与规范化 `remindedEventIds`。
 - 点击路由：同时写入 WantAgent `parameters` 与 URI 回退 `skyinstrument://astronomy/reminder?notificationId=<id>&route=<encoded-json>`；QAbility 校验格式与面板白名单后消费，缺参数时仍保留精确 `eventId/eventAt/jd/target/observerPlanet` 语义。
 - 诊断：`getAstronomyReminders diagnostics` 或 `{"diagnostics":true}` 要求前台且隐私同意（异步前后各检查一次），只读返回白名单回读字段、实际/期望指纹、所有权与 WantAgent 参数/URI 是否存在、journal 摘要与修复状态；不输出任意 WantAgent 参数、原始 URI、token 或文件路径，且不修复/改写日志。
-- **手动单场与父层接口**：`NotificationController.scheduleEvent(event)` 接收日历事件，固定路由 `panel:'calendar'` 并保留 `eventId/eventAt`，返回带 `message?` 的结构化结果；`calendar.remind(id)`、`remindCalendarEvent` 与面板 host 使用同一结果，排程后的列表刷新失败不覆盖排程结果。旧 `refreshStatus/requestAccess/scheduleCountdown/scheduleAtDateTime/scheduleDailyAlarm/clearReminders` 及 DND/提前量入口保持兼容；三个旧快捷方法只调用 `openCalendar?()` 打开日历。`NotificationSection` 保留提醒列表/偏好 props 与刷新、查看、取消、清除回调；列表合并订阅、日历预约与小组件条目。手动单场预约在 Controller 侧传 `dndEnabled:false` 豁免静默（见 §4）。
+- **手动单场与父层接口**：`NotificationController.scheduleEvent(event)` 接收日历事件，固定路由 `panel:'calendar'` 并保留 `eventId/eventAt`，返回带 `message?` 的结构化结果；`calendar.remind(id)`、`remindCalendarEvent` 与面板 host 使用同一结果，排程后的列表刷新失败不覆盖排程结果。旧 `refreshStatus/requestAccess/scheduleCountdown/scheduleAtDateTime/scheduleDailyAlarm/clearReminders` 及 DND/提前量入口保持兼容；三个旧快捷方法只调用 `openCalendar?()` 打开日历。`NotificationSection` 不再展示提醒列表（已移除列表/刷新/查看/取消/清除 UI 与 props），仅保留偏好 props 与通知区底部独立的 `settingsOpenSatPassWatchlist` 直链入口；提醒列表合并订阅、日历预约与小组件条目仍由 Store/Controller/CLI 维护。手动单场预约在 Controller 侧传 `dndEnabled:false` 豁免静默（见 §4）。
 - **底层服务校验**：`AstronomyReminderService.schedule(payload, bundleName?, preferences?, canInteract?, maxActiveReminders?)`；`bundleName` 为运行时包名，`maxActiveReminders` 可选 1–30（订阅对账传 24，手动不传），`canInteract` 拒绝返回 `interaction-unavailable`。payload 字段含 `eventAt/jd/target/observerPlanet/subscription/leadMinutes/quietHours`，`leadMinutes` 仅 calendar 可用且为 0–525600；`at` 与 `eventAt`/`leadMinutes` 差 ≤1 秒且不得晚于事件，触发时间先按分钟取整再检查 `>now+30000`（见 §4）。偏好校验含 `dndSatelliteOnly`：为真时偏好静默仅作用于 `kind:'satellite-pass'` 或 `subscription:'satellite'`；静默起点包含、终点不包含；`startMinutes===endMinutes` 在服务纯校验中不视为静默，`setQuietHours(true)` 拒绝相同起止。结果 reason 另含 `local-budget`、`metadata-unavailable`、`metadata-unverified`、`metadata-id-exhausted`、`metadata-commit-failed`、`ownership-mismatch`、`legacy-reminder-unverified`、`interaction-unavailable`。
 - **普通通知与平台边界**：`AstronomyNotificationService.publish` 校验 `id` 为非负 32 位整数、`title` ≤1024 字节、`text` ≤3072 字节、`lines` 最多 3 行（每行 ≤1024 字节）；带 route 时必须传运行时 bundle；`cancel(id)` 异步等待且 ID 0 有效。代理提醒系统配额为 API ≤25 共 30 条、API 26+ 共 64 条（未获权益可能为 0）；calendar 提醒使用设备本地 `LocalDateTime`，无 API 26 固定时区能力，设备时区变化后需重新选择/排程。
 
@@ -109,7 +115,7 @@
 - 位置最少化：仅开启卫星过境时上传四舍五入到 `0.05°`（约 5 km 网格）的纬度/经度，并上传 `localSatelliteCoveredUntilMs` 供云端跳过本机已覆盖的过境；未开卫星但开 `transient` 时只上传 1° 整数纬度、经度为空；其余情况经纬度均为 `null`。服务端只保存匿名订阅偏好，不接收 SN/UDID/账号/精确位置；完整外发字段登记于 `PRIVACY-POLICY.md`。
 - 去重：请求摘要包含 token、所有主题/时机/静默/提前量、UTC 偏移、粗坐标、覆盖时间 6 小时分桶与语言；摘要未变不重复请求。并发同步合并为最新一次输入，单飞执行。
 - 本地覆盖时间：本机卫星订阅正常对账后，默认上报 `now+46h` 为覆盖线；若 48 小时窗口候选达到 6 条上限而被截断，则上报最后实际排程峰值 +5 分钟（不超过 46 小时）。冷启动时若卫星开关开启且未标记本地提醒权限被拒，按实际活跃的本地卫星提醒最大峰值 +5 分钟恢复覆盖线，避免本地与云端同场双响；权限被拒、开关关闭或无法恢复时覆盖为 0，交由云端续接。
-- 卫星本地与云端混合：本地 feed 失败时先取消本分类拥有的本地提醒并清空覆盖线；若云端通道可用，保持卫星开关开启并提示“本地轨道数据待更新，已交由华为云端按 5 km 模糊网格推送过境”；仅在没有云端通道时才关闭并持久化卫星开关。期间本地权限被拒（201）同样允许云端接管；系统通知被关闭时回滚对应分类，配额/权益失败（`1700002`）停止本批并保留已有提醒，卫星在云端通道可用时继续由云端接管。
+- 卫星本地与云端混合：本地 feed 失败时先取消本分类拥有的本地提醒并清空覆盖线；若云端通道可用，保持卫星开关开启并提示“本地轨道数据待更新，已交由华为云端按 5 km 模糊网格推送过境”；仅在没有云端通道时才关闭并持久化卫星开关。期间本地权限被拒（201）同样允许云端接管；系统通知被关闭时回滚对应分类，配额/权益失败（`1700002`）停止本批并保留已有提醒，卫星在云端通道可用时继续由云端接管。云端续接仍仅覆盖国际空间站与中国空间站过境；哈勃与自定义卫星仅由本地代理提醒覆盖（48 小时窗口），云端不同步自定义名单。
 - 远程消息门禁：`acceptsRemoteAstronomyMessage(ContentNotice, Preferences, consent, notificationsEnabled, now)` 是纯校验函数，检查隐私同意、系统通知、`subscriptionsVersion===1`、`ContentNotice` 有效期与类别（仅 `astronomy`/`digest`），并在全类别静默时拦截；仅卫星静默不拦截远程消息，紧急事件也不绕过这些门禁。云端实际投递与客户端接收路径由服务端/后续接入负责，本模块不从远程通知生成本地代理提醒。
 
 ## 8. 通知落地
@@ -120,8 +126,8 @@
 
 ## 9. CLI、验证与已知限制
 
-- 语义 CLI（前台且隐私同意有效）：`getNotificationSubscriptionState`、`setNotificationSubscription`（`astronomy|on/off` 或 `satellite|on/off`，等待持久化与重排，失败回滚/取消失败返回 `ok:false` 及 `reason/error/state`）、`setNotificationQuietHours`（JSON `{enabled,startMinutes,endMinutes}`，0–1439 整数且起止不同，等待落盘校验）。提醒诊断走 `getAstronomyReminders`；`scheduleAstronomyReminder` 缺省 `leadMinutes` 取已保存的 `passLeadMinutes`；`scheduleNextSolarTermReminder` 按真实时钟查询原生日历未来 1–2 个月取下一节气；手动提醒/普通通知命令保持兼容。
-- 重点 Node 测试：`test-ohos-notification-services.mjs`、`test-ohos-notification-controller.mjs`、`test-ohos-subscription-feed.mjs`、`test-ohos-notification-integration.mjs`、`test-ohos-notification-timing-and-studio.mjs`、`test-ohos-reminder-contract.mjs`。测试使用真实源码与 mock 平台 API，不等同于 ArkTS 编译、原生构建、真机代理提醒或华为推送投递验证；真机验收结果记录在 `CHANGELOG.md` 与测试文档。
+- 语义 CLI（前台且隐私同意有效）：`getNotificationSubscriptionState`、`setNotificationSubscription`（`astronomy|on/off` 或 `satellite|on/off`，等待持久化与重排，失败回滚/取消失败返回 `ok:false` 及 `reason/error/state`）、`setNotificationQuietHours`（JSON `{enabled,startMinutes,endMinutes}`，0–1439 整数且起止不同，等待落盘校验）、`setNotificationSatelliteWatchlist`（JSON 数组：字符串 NORAD ID 或 `{id,name,englishName}`，最多 6 项；写自定义过境卫星名单并重排卫星订阅）。提醒诊断走 `getAstronomyReminders`；`scheduleAstronomyReminder` 缺省 `leadMinutes` 取已保存的 `passLeadMinutes`；`scheduleNextSolarTermReminder` 按真实时钟查询原生日历未来 1–2 个月取下一节气；手动提醒/普通通知命令保持兼容。卫星面板分区命令 `setSatellitePanelSection` 新增 `watchlist`。
+- 重点 Node 测试：`test-ohos-notification-services.mjs`、`test-ohos-notification-controller.mjs`、`test-ohos-subscription-feed.mjs`、`test-ohos-notification-integration.mjs`、`test-ohos-notification-timing-and-studio.mjs`、`test-ohos-reminder-contract.mjs`、`test-ohos-satellite-pass-watchlist.mjs`。测试使用真实源码与 mock 平台 API，不等同于 ArkTS 编译、原生构建、真机代理提醒或华为推送投递验证；真机验收结果记录在 `CHANGELOG.md` 与测试文档。
 - 已知限制：本地代理提醒依赖系统通知权限、AGC 权益与配额（可能为 0），系统通知关闭时会回滚对应自动订阅；提醒冻结/无回读字段时失败封闭，旧无日志提醒需用户手动确认；卫星源依赖最新本地 TLE/OEM、有效地球观测者与真实瞬时窗口，过期/模拟时间/无轨道数据时失败或转云端；云端推送依赖 Push Token 与 `skyinstrument.cn` 服务可用性，且离线构建不启用；应用未运行时不做本地后台刷新或轮询。
 
 ## 10. 附录：已核实未实施/已替代设计（2026-10-14 稿）

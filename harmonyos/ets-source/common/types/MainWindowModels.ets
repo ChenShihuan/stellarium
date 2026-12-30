@@ -666,6 +666,7 @@ export interface SatelliteListItem {
   englishName: string
   displayed: boolean
   outdated: boolean
+  orbitValid?: boolean
   tleEpoch: string
   lastUpdated: string
   heightKm: number

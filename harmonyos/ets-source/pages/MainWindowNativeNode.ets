@@ -160,11 +160,13 @@ import { speakSelectedObject } from '../common/SpeechService'
 import { StartupBridge, StartupHooks } from '../capability/StartupBridge'
 import { SensorController, GyroGuideLayout, SensorHostHooks } from '../capability/SensorController'
 import { NotificationController, NotificationHostHooks, SyncedWidgetReminderEntry, CloudPushSyncPayload, CloudPushSyncOutcome } from '../capability/NotificationController'
+import { SatellitePassWatchlistController } from '../capability/SatellitePassWatchlistController'
 import { mapSceneController } from '../capability/MapSceneController'
 import { AstroWorkerCoordinator } from '../capability/AstroWorkerCoordinator'
 import { MapSceneWorkerPort } from '../bridge/ohos/MapSceneWorkerPort'
 import { AstronomyQuietHours } from '../qability/AstronomyNotificationPolicy'
 import { AstronomySubscriptionFeedLoader, SubscriptionNativeResponse, SubscriptionObserver, SubscriptionStarlinkTrainPass, decodeSubscriptionNativeResponse } from '../capability/AstronomySubscriptionFeed'
+import { SATELLITE_PASS_WATCHLIST_MAX_CUSTOM, SatellitePassWatchlistEntry, filterWatchlistAlertEvents, watchlistSatelliteIds } from '../common/derive/satellitePassWatchlist'
 import { PushTokenFetcher, PushTokenResult } from '../capability/PushTokenFetcher'
 import { CloudPushSubscriptionService } from '../capability/CloudPushSubscriptionService'
 import {
@@ -666,6 +668,8 @@ export struct WindowNativeNode {
   private sensorControllerImpl: SensorController | null = null
   // 通知/后台提醒控制器（惰性构造；注入 NotificationStore 与宿主 hooks）。
   private notificationControllerImpl: NotificationController | null = null
+  // 卫星过境提醒名单搜索/增删控制器（惰性构造；注入 CommandPort / NotificationStore）。
+  private satellitePassWatchlistControllerImpl: SatellitePassWatchlistController | undefined = undefined
   // 巡天 / 多波段图层控制器（惰性构造；注入 SurveyStore / CommandPort 与宿主 hooks）。
   private surveyControllerImpl: SurveyController | null = null
   // AR 预研控制器（惰性构造；注入 ARStore / CommandPort 与宿主 hooks）。
@@ -1948,7 +1952,7 @@ export struct WindowNativeNode {
       }
       if (commandName === 'setSatellitePanelSection') {
         const section = String(event['payload'] ?? '').trim()
-        if (['main', 'settings', 'sources', 'imports', 'display', 'countdown', 'diagnostics'].includes(section)) {
+        if (['main', 'settings', 'sources', 'imports', 'display', 'countdown', 'watchlist', 'diagnostics'].includes(section)) {
           this.satelliteStore.satPanelSection = section
           if (section === 'diagnostics') this.satelliteStore.loadSatellites(true)
           this.resetActivePanelScroll()
@@ -2634,6 +2638,8 @@ export struct WindowNativeNode {
     }
     this.calendarController?.dispose()
     this.calendarController = undefined
+    this.satellitePassWatchlistControllerImpl?.dispose()
+    this.satellitePassWatchlistControllerImpl = undefined
     if (this.observationReplayControllerImpl !== null) {
       this.observationReplayControllerImpl.dispose()
     }
@@ -3025,7 +3031,8 @@ export struct WindowNativeNode {
             key: `${latitude.toFixed(5)}:${longitude.toFixed(5)}:${altitude.toFixed(0)}`,
             latitude: latitude,
             longitude: longitude,
-            regionId: this.calendarStore.regionId
+            regionId: this.calendarStore.regionId,
+            satelliteIds: watchlistSatelliteIds(this.notificationStore.satellitePassCustom)
           }
         },
         remoteEntries: (): RemoteCalendarEntry[] => {
@@ -3102,6 +3109,13 @@ export struct WindowNativeNode {
         observerLatitude: (): number => this.observerLatitude,
         observerLongitude: (): number => this.observerLonLive,
         bortleScale: (): number => this.layerViewStore.bortleScale,
+        onSatellitePassWatchlistChanged: (): void => {
+          if (this.calendarController !== undefined && this.calendarStore.loaded) {
+            this.calendarController.refreshSatellitePasses()
+          }
+          this.refreshUpcomingSatellitePassPrompt()
+          this.scheduleCardSnapshotSync(400)
+        },
         language: (): string => I18n.getLanguage(),
         syncCloudPush: (payload: CloudPushSyncPayload): Promise<CloudPushSyncOutcome> => {
           return CloudPushSubscriptionService.getInstance().sync(payload)
@@ -3110,6 +3124,19 @@ export struct WindowNativeNode {
       this.notificationControllerImpl = new NotificationController(this.notificationStore, hooks)
     }
     return this.notificationControllerImpl
+  }
+
+  private satellitePassWatchlistCtl(): SatellitePassWatchlistController {
+    if (this.satellitePassWatchlistControllerImpl === undefined) {
+      this.satellitePassWatchlistControllerImpl = new SatellitePassWatchlistController(
+        this.commandPort(), this.notificationStore, {
+          commitWatchlist: (entries: SatellitePassWatchlistEntry[]): void => {
+            this.notificationCtl().setSatellitePassWatchlist(entries)
+          },
+          language: (): string => I18n.getLanguage()
+        })
+    }
+    return this.satellitePassWatchlistControllerImpl
   }
 
   private haptics(): HapticFeedback {
@@ -3556,6 +3583,7 @@ export struct WindowNativeNode {
           this.saveAppSettings()
         },
         remoteEntries: (): RemoteCalendarEntry[] => RemoteCalendarFeedService.getInstance().getEntries(),
+        satellitePassWatchlistIds: (): string[] => watchlistSatelliteIds(this.notificationStore.satellitePassCustom),
         savedTransitEntries: (): Array<SatelliteTransitSavedEntry> => this.satelliteTransitSavedStore.entries,
         savedTransitHiddenEvents: (): Array<SatelliteTransitHiddenEvent> => this.satelliteTransitSavedStore.hiddenEvents,
         occultationEntries: (): Array<OccultationCalendarEntry> => this.occultationCalendarStore.entries,
@@ -3721,7 +3749,7 @@ export struct WindowNativeNode {
   private isFeatureCliCommand(name: string): boolean {
     return ['getHapticState', 'setHapticEnabled', 'playHapticFeedback', 'getCalendarState',
       'setCalendarMonth', 'selectCalendarDay', 'selectCalendarEvent', 'remindCalendarEvent', 'viewCalendarEvent',
-      'getNotificationSubscriptionState', 'setNotificationSubscription', 'setNotificationQuietHours', 'loadMoreCalendarEvents', 'closeCalendarEvent'].includes(name)
+      'getNotificationSubscriptionState', 'setNotificationSubscription', 'setNotificationQuietHours', 'setNotificationSatelliteWatchlist', 'loadMoreCalendarEvents', 'closeCalendarEvent'].includes(name)
   }
 
   private async executeFeatureCli(name: string, payload: string, requestId: string): Promise<void> {
@@ -3730,7 +3758,7 @@ export struct WindowNativeNode {
     result['requestId'] = requestId
     try {
       if (!this.applicationInForeground || !hasCurrentPrivacyConsent()) throw new Error('privacy consent and foreground are required')
-      if (name === 'getNotificationSubscriptionState' || name === 'setNotificationSubscription' || name === 'setNotificationQuietHours') {
+      if (name === 'getNotificationSubscriptionState' || name === 'setNotificationSubscription' || name === 'setNotificationQuietHours' || name === 'setNotificationSatelliteWatchlist') {
         await this.notificationCtl().loadPreferences()
         if (name === 'setNotificationSubscription') {
           const parts = payload.split('|')
@@ -3745,6 +3773,30 @@ export struct WindowNativeNode {
           result['ok'] = outcome.ok
           if (outcome.reason !== undefined) result['reason'] = outcome.reason
           if (outcome.error !== undefined) result['error'] = outcome.error
+        } else if (name === 'setNotificationSatelliteWatchlist') {
+          const parsed = JSON.parse(payload) as Object
+          if (!Array.isArray(parsed)) throw new Error('expected JSON array of custom satellite entries')
+          const items = parsed as Array<Object>
+          if (items.length > SATELLITE_PASS_WATCHLIST_MAX_CUSTOM) throw new Error('at most 6 custom satellites are allowed')
+          const entries: SatellitePassWatchlistEntry[] = []
+          for (let i = 0; i < items.length; i++) {
+            const item = items[i]
+            if (typeof item === 'string') {
+              const id = String(item).trim()
+              entries.push({ id: id, name: 'NORAD ' + id })
+            } else if (item !== null && typeof item === 'object') {
+              const obj = item as Record<string, Object>
+              const id = typeof obj['id'] === 'string' ? String(obj['id']).trim() : ''
+              const rawName = typeof obj['name'] === 'string' ? String(obj['name']).trim() : ''
+              const englishName = typeof obj['englishName'] === 'string' ? String(obj['englishName']).trim() : ''
+              const entry: SatellitePassWatchlistEntry = { id: id, name: rawName.length > 0 ? rawName : ('NORAD ' + id) }
+              if (englishName.length > 0) entry.englishName = englishName
+              entries.push(entry)
+            } else {
+              throw new Error('invalid satellite watchlist entry')
+            }
+          }
+          this.notificationCtl().setSatellitePassWatchlist(entries)
         }
         result['state'] = this.notificationStore
       } else if (name.includes('Haptic')) {
@@ -5739,7 +5791,8 @@ export struct WindowNativeNode {
 
   // 年历加载完成后，拉取今夜天象并刷新桌面卡片快照。
   private persistAlmanacCardSnapshot(): void {
-    this.callNativeWhenReady('getTonightEvents', '', (response: StellariumBridgeResponse) => {
+    const payload = JSON.stringify({ satelliteIds: watchlistSatelliteIds(this.notificationStore.satellitePassCustom) })
+    this.callNativeWhenReady('getTonightEvents', payload, (response: StellariumBridgeResponse) => {
       if (response.ok !== true || response.tonight === undefined) return
       this.publishAlmanacCardFromTonight(response.tonight as TonightEvents)
     })
@@ -5890,7 +5943,8 @@ export struct WindowNativeNode {
       const endMs = this.satPromptEvent.satEndAt ?? (this.satPromptEvent.at + 5 * 60 * 1000)
       if (endMs > now) return
     }
-    const list = eventsOverride ?? this.calendarStore.events
+    const watchlistIds = watchlistSatelliteIds(this.notificationStore.satellitePassCustom)
+    const list = filterWatchlistAlertEvents(eventsOverride ?? this.calendarStore.events, watchlistIds)
     this.satPromptEvent = pickUpcomingSatelliteAlert(list, now,
       this.satPromptDismissedId, this.liveViewActiveEventId, 30 * 60 * 1000, this.currentTransitObserver())
     if (this.satPromptScanTimer === 0 && list.some((e: AstronomyCalendarEvent) =>
@@ -5924,7 +5978,9 @@ export struct WindowNativeNode {
   private previewSatellitePassAlertCard(): void {
     this.setPanel('', true, true)
     this.satPromptDismissedId = ''
-    this.satPromptEvent = buildSatellitePassPreview(this.calendarStore.events, Date.now(),
+    const watchlistIds = watchlistSatelliteIds(this.notificationStore.satellitePassCustom)
+    this.satPromptEvent = buildSatellitePassPreview(
+      filterWatchlistAlertEvents(this.calendarStore.events, watchlistIds), Date.now(),
       I18n.getLanguage().startsWith('zh'))
   }
 
@@ -5966,7 +6022,8 @@ export struct WindowNativeNode {
 
   private handleSatelliteLandingLiveView(eventId: string, satId: string, eventAtMs: number, _landingSource: string): void {
     if (!this.notificationStore.inAppSatellitePassAlertEnabled) return
-    const matchedPass = this.calendarStore.events.find((ev: AstronomyCalendarEvent) =>
+    const watchlistIds = watchlistSatelliteIds(this.notificationStore.satellitePassCustom)
+    const matchedPass = filterWatchlistAlertEvents(this.calendarStore.events, watchlistIds).find((ev: AstronomyCalendarEvent) =>
       ev.kind === 'satellite-pass' && (ev.id === eventId || (satId.length > 0 && ev.satCatalogId === satId && Math.abs(ev.at - (Number.isFinite(eventAtMs) ? eventAtMs : ev.at)) < 3600000)))
     if (matchedPass !== undefined && isEventEligibleForLiveView(matchedPass)) {
       this.satPromptDismissedId = ''
@@ -6336,6 +6393,7 @@ export struct WindowNativeNode {
     }
   }
 
+  // 提醒落地路由（保留底层能力；设置页已不再提供「已注册提醒」列表 UI）。
   private previewReminderLanding(item: AstronomyReminderItem): void {
     const route: Record<string, Object> = {
       'panel': isSatelliteTransitKind(item.kind) ? 'sky'
@@ -14505,9 +14563,6 @@ export struct WindowNativeNode {
         confirmPrivacyRevocation: () => { this.confirmPrivacyRevocation() },
         requestNotificationAccess: () => { this.notificationCtl().requestAccess() },
         openAstronomyCalendar: () => this.openSubPanel('calendar'),
-        refreshReminders: () => this.notificationCtl().refreshStatus(),
-        previewReminder: (item: AstronomyReminderItem) => this.previewReminderLanding(item),
-        cancelReminder: (id: number) => this.notificationCtl().cancelReminder(id),
         hapticEnabled: this.hapticEnabled,
         hapticAvailable: this.hapticAvailable,
         hapticFailed: this.hapticFailed,
@@ -14545,6 +14600,13 @@ export struct WindowNativeNode {
           this.notificationCtl().setInAppSatellitePassAlertEnabled(v)
           this.refreshUpcomingSatellitePassPrompt()
         },
+        openSatellitePassWatchlist: () => {
+          this.satellitePassWatchlistCtl().setSearchQuery('')
+          this.satelliteStore.satPanelSection = 'watchlist'
+          this.openSubPanel('satellites')
+          this.resetActivePanelScroll()
+          this.publishSatellitePanelState()
+        },
         toggleNotificationHighlightOnly: (v: boolean) => { this.notificationCtl().setSubscriptionHighlightOnly(v) },
         applyNotificationPreset: (presetId: SubscriptionPresetId) => { this.notificationCtl().applySubscriptionPreset(presetId) },
         setNotificationTimingMode: (mode: string) => { this.notificationCtl().setTimingMode(mode) },
@@ -14561,7 +14623,6 @@ export struct WindowNativeNode {
           this.notificationStore.passLeadMinutes = Math.min(60, Math.max(0, next))
           this.notificationCtl().persistPreferences()
         },
-        clearAstronomyReminders: () => { this.notificationCtl().clearReminders() },
         keyboardShortcutQueryChange: (value: string) => { this.keyboardShortcutStore.keyboardShortcutQuery = value; this.keyboardShortcutCtl().load() },
         keyboardShortcutSelectChange: (item: KeyboardShortcutItem) => { this.keyboardShortcutCtl().select(item) },
         keyboardShortcutPrimaryChange: (value: string) => { this.keyboardShortcutStore.keyboardShortcutPrimary = value },
@@ -15097,6 +15158,7 @@ export struct WindowNativeNode {
     } else if (this.activePanel === 'satellites') {
       SatellitesPanel({
         satelliteStore: this.satelliteStore,
+        notificationStore: this.notificationStore,
         groupScroller: this.satelliteGroupScroller,
         onPublishState: () => { this.publishSatellitePanelState() },
         onRequestScrollTop: () => { this.resetActivePanelScroll() },
@@ -15138,7 +15200,10 @@ export struct WindowNativeNode {
         onSelectGroup: (group: string) => { this.satelliteCtl().selectSatelliteGroup(group) },
         onQueryChange: (value: string) => { this.satelliteStore.satQuery = value; this.satelliteStore.loadSatellites() },
         onSubmitQuery: () => { this.satelliteStore.loadSatellites(false, true) },
-        onSearchObject: (item: SatelliteListItem) => { this.searchObject(item.name, '', 'object|Satellite|' + item.id) }
+        onSearchObject: (item: SatelliteListItem) => { this.searchObject(item.name, '', 'object|Satellite|' + item.id) },
+        onSatelliteWatchlistQueryChange: (query: string) => { this.satellitePassWatchlistCtl().setSearchQuery(query) },
+        onAddSatellitePassWatchlist: (id: string) => { this.satellitePassWatchlistCtl().addSatellite(id) },
+        onRemoveSatellitePassWatchlist: (id: string) => { this.satellitePassWatchlistCtl().removeSatellite(id) }
       })
     } else if (this.activePanel === 'meteorshowers') {
       MeteorShowersPanel({

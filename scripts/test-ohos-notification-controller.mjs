@@ -13,7 +13,8 @@ const plain = source => stripTypeScriptTypes(source
 const policy = plain(read('qability/AstronomyNotificationPolicy.ts'));
 const regionScope = plain(read('state/ObserverRegionScope.ts'));
 const timingPolicy = plain(read('qability/AstronomyNotificationTiming.ts'));
-const subscriptionPolicy = plain(read('state/OnlineContentContract.ts')) + plain(read('common/derive/satelliteNames.ts')) + plain(read('common/derive/satelliteTransitCalendar.ts')) + plain(read('common/derive/satelliteTransitAlert.ts')) + plain(read('qability/AstronomySubscriptionPolicy.ts'));
+const watchlist = plain(read('common/derive/satellitePassWatchlist.ts'));
+const subscriptionPolicy = plain(read('state/OnlineContentContract.ts')) + plain(read('common/derive/satelliteNames.ts')) + plain(read('common/derive/satelliteTransitCalendar.ts')) + plain(read('common/derive/satelliteTransitAlert.ts')) + watchlist + plain(read('qability/AstronomySubscriptionPolicy.ts'));
 const controller = plain(read('capability/NotificationController.ets'));
 const notificationText = new Function('I18n', plain(read('capability/NotificationText.ets')) + ';return notificationText')({ getLanguage: () => 'zh_CN' });
 const Store = new Function('notificationText', plain(read('state/NotificationStore.ets')) + ';return NotificationStore')(notificationText);
@@ -87,6 +88,35 @@ test('legacy manual preferences never silently opt into subscriptions; new satel
   model.instance.persistPreferences();
   await model.instance.preferenceQueue;
   assert.equal(JSON.parse(model.state.persisted).satellitePassEnabled, true);
+});
+
+test('satellite pass watchlist persists normalized custom entries, drops defaults/duplicates and notifies host', async () => {
+  const model = fixture(preferenceValue());
+  await model.instance.loadPreferences();
+  assert.deepEqual(model.store.satellitePassCustom, []);
+  let changed = 0;
+  model.hooks.onSatellitePassWatchlistChanged = () => { changed++; };
+  model.instance.setSatellitePassWatchlist([
+    { id: '33591', name: 'NOAA 19 气象卫星', englishName: 'NOAA 19' },
+    { id: '25544', name: 'ISS' },
+    { id: '43013', name: 'NOAA 20' },
+    { id: '33591', name: 'NOAA 19 duplicate' },
+    { id: 'bad', name: 'invalid' },
+  ]);
+  assert.deepEqual(model.store.satellitePassCustom.map(entry => entry.id), ['33591', '43013']);
+  assert.equal(changed, 1);
+  await model.instance.preferenceQueue;
+  assert.deepEqual(JSON.parse(model.state.persisted).satellitePassCustom, [
+    { id: '33591', name: 'NOAA 19 气象卫星', englishName: 'NOAA 19' },
+    { id: '43013', name: 'NOAA 20' },
+  ]);
+  // Reload from persisted preferences restores the custom list.
+  const reloaded = fixture(JSON.parse(model.state.persisted));
+  await reloaded.instance.loadPreferences();
+  assert.deepEqual(reloaded.store.satellitePassCustom.map(entry => entry.id), ['33591', '43013']);
+  // More than six entries are capped by normalization.
+  model.instance.setSatellitePassWatchlist(['1', '2', '3', '4', '5', '6', '7', '8'].map(id => ({ id, name: 'SAT ' + id })));
+  assert.equal(model.store.satellitePassCustom.length, 6);
 });
 
 test('quiet-hours command awaits durable preferences and returns actual rollback without false success', async () => {
@@ -356,7 +386,7 @@ test('rolling selection is bounded, validates observer and ignores past, duplica
     return { ...event(), id: String(index), at, jd: at / 86400000 + 2440587.5, kind: 'satellite-pass' };
   });
   const feed = { generatedAt: now, observerKey: 'earth:chosen', events: [events[0], ...events] };
-  assert.equal(select(feed, 'satellite', preferenceValue(), now, now + 86400000).length, 6);
+  assert.equal(select(feed, 'satellite', preferenceValue(), now, now + 86400000).length, 12);
   assert.throws(() => select({ ...feed, observerKey: '' }, 'satellite', preferenceValue(), now, now + 86400000));
   assert.throws(() => select({ ...feed, generatedAt: now - 600000 }, 'satellite', preferenceValue(), now, now + 86400000));
   // A full-day quiet window (except the current minute, since equal endpoints now
@@ -364,6 +394,24 @@ test('rolling selection is bounded, validates observer and ignores past, duplica
   const nowMinute = new Date(now).getHours() * 60 + new Date(now).getMinutes();
   assert.equal(select(feed, 'satellite', preferenceValue({ dndEnabled: true,
     dndStartMinutes: (nowMinute + 1) % 1440, dndEndMinutes: nowMinute }), now, now + 86400000).length, 0);
+});
+
+test('satellite selection keeps one pass per watched satellite before filling to the limit', () => {
+  const select = new Function(policy + regionScope + timingPolicy + subscriptionPolicy + ';return subscriptionCandidates')();
+  const now = Date.now();
+  const make = (id, satId, minutes) => {
+    const at = now + minutes * 60000;
+    return { ...event(), id, kind: 'satellite-pass', satCatalogId: satId, at, jd: at / 86400000 + 2440587.5 };
+  };
+  const events = [];
+  for (let i = 0; i < 14; i++) events.push(make('iss-' + i, '25544', 30 + i * 5));
+  events.push(make('css-1', '48274', 120));
+  events.push(make('hst-1', '20580', 150));
+  const result = select({ generatedAt: now, observerKey: 'earth:chosen', events }, 'satellite',
+    preferenceValue(), now, now + 86400000);
+  assert.equal(result.length, 12);
+  assert.ok(result.some(item => item.satCatalogId === '48274'));
+  assert.ok(result.some(item => item.satCatalogId === '20580'));
 });
 
 test('meteor and planetary events fill the finite window before solar terms', () => {
@@ -577,18 +625,17 @@ test('list refresh failure cannot replace a completed scheduling outcome', async
   }
 });
 
-test('notification UI exposes categories, quiet-hours scope and registered reminder management without dead digest/custom controls', () => {
+test('notification UI exposes categories, quiet-hours scope and standalone watchlist entry without registered reminder list or dead digest/custom controls', () => {
   const section = read('panels/settings/NotificationSection.ets');
   const ui = section.slice(section.indexOf('  build() {'));
   for (const topic of ['meteor', 'planet', 'moon', 'solar_term', 'satellite']) {
     assert.match(ui, new RegExp(`onToggleTopic\\('${topic}', v\\)`));
   }
   assert.match(ui, /onToggleDndSatelliteOnly\(enabled\)/);
-  assert.match(ui, /onRefreshReminders\(\)/);
-  assert.match(ui, /onCancelReminder\(item\.reminderId\)/);
-  assert.match(ui, /onClearReminders\(\)/);
+  assert.match(ui, /settingsOpenSatPassWatchlist/);
+  assert.match(ui, /onOpenSatellitePassWatchlist\(\)/);
   assert.doesNotMatch(ui, /chooseDateTime|onToggleDigest|onScheduleCountdown/);
-  assert.match(section, /reminderListError/);
+  assert.doesNotMatch(section, /已注册提醒|onRefreshReminders|onPreviewReminder|onCancelReminder|onClearReminders|reminderListError/);
 });
 
 test('legacy shortcuts only open calendar and never read simulation-year snapshots', () => {

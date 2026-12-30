@@ -24627,47 +24627,58 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 			}
 			out["satellites"] = satObj;
 
-			// 未来 48 小时重点人造卫星过境预报（供桌面「卫星过境」卡片与提醒复用，lite 模式跳过；全量模式按 0.1° + 30min 缓存）
+			// 未来 48 小时人造卫星过境预报（供天象日历/桌面「卫星过境」卡片与提醒复用，lite 模式跳过；
+			// 全量模式按 0.1° + 30min 缓存）。名单：默认 ISS(25544)/天宫(48274)/哈勃(20580)，
+			// 调用方可经 JSON 选项 satelliteIds 传入追加的自定义卫星（总计最多 9 颗）。
 			QJsonArray satellitePasses;
 			if (!liteMode && sats && isEarthObserver)
 			{
+				QStringList watchlistIds;
+				const QJsonValue watchlistValue = options.value("satelliteIds");
+				if (watchlistValue.isArray())
+				{
+					for (const QJsonValue& idValue : watchlistValue.toArray())
+					{
+						if (watchlistIds.size() >= 9) break;
+						const QString sid = idValue.toString().trimmed();
+						if (sid.isEmpty() || sid.size() > 9) continue;
+						bool digitsOnly = true;
+						for (const QChar ch : sid)
+						{
+							if (!ch.isDigit()) { digitsOnly = false; break; }
+						}
+						if (!digitsOnly || watchlistIds.contains(sid)) continue;
+						watchlistIds.append(sid);
+					}
+				}
+				if (watchlistIds.isEmpty())
+					watchlistIds << QStringLiteral("25544") << QStringLiteral("48274") << QStringLiteral("20580");
+				const QString watchlistKey = watchlistIds.join(QLatin1Char(','));
 				static QString s_cachedSatPassKey;
 				static QJsonArray s_cachedSatPasses;
 				const qint64 lastUpdSec = sats->getLastUpdate().first.isValid()
 					? sats->getLastUpdate().first.toSecsSinceEpoch() : 0;
-				const QString satKey = QStringLiteral("%1|%2|%3|%4|%5|%6|%7")
+				const QString satKey = QStringLiteral("%1|%2|%3|%4|%5|%6|%7|%8")
 					.arg(static_cast<int>(std::round(static_cast<double>(currentLoc.getLatitude()) * 10.0)))
 					.arg(static_cast<int>(std::round(static_cast<double>(currentLoc.getLongitude()) * 10.0)))
 					.arg(static_cast<qint64>(std::floor(nowJD * 48.0)))
 					.arg(static_cast<qulonglong>(s_ohosSatPassCacheEpoch.load(std::memory_order_relaxed)))
 					.arg(lastUpdSec)
 					.arg(sats->listAllIds().size())
-					.arg(static_cast<qulonglong>(sats->getOemCatalogEpoch()));
+					.arg(static_cast<qulonglong>(sats->getOemCatalogEpoch()))
+					.arg(watchlistKey);
 				if (satKey == s_cachedSatPassKey)
 				{
 					satellitePasses = s_cachedSatPasses;
 				}
 				else
 				{
-				const QStringList flagshipIds = QStringList()
-					<< "25544" // ISS (ZARYA)
-					<< "48274" // CSS (TIANHE)
-					<< "20580" // HST
-					<< "33591" // NOAA 19
-					<< "43013" // NOAA 20
-					<< "39084" // LANDSAT 8
-					<< "27424" // AQUA
-					<< "25994" // TERRA
-					<< "40697"; // SENTINEL-2A
 				QList<QJsonObject> visiblePassList;
 				QList<QJsonObject> fallbackPassList;
-				int scanned = 0;
-				for (const QString& sid : flagshipIds)
+				for (const QString& sid : watchlistIds)
 				{
-					if (scanned >= 6) break;
 					SatelliteP sp = sats->getById(sid);
 					if (sp.isNull() || !sp->isOrbitValid()) continue;
-					++scanned;
 					const QVariantList plist = sp->getPassPredictions(core, 48.0, 2, 15.0);
 					for (const QVariant& pv : plist)
 					{
@@ -24703,11 +24714,9 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 				};
 				std::sort(visiblePassList.begin(), visiblePassList.end(), byStart);
 				std::sort(fallbackPassList.begin(), fallbackPassList.end(), byStart);
+				// 每颗卫星最多 2 场，9 颗上限自然不超过 18 场；全部保留，避免早段过境挤掉其它卫星。
 				for (const QJsonObject& item : visiblePassList)
-				{
 					satellitePasses.append(item);
-					if (satellitePasses.size() >= 6) break;
-				}
 				if (satellitePasses.size() < 3)
 				{
 					for (const QJsonObject& item : fallbackPassList)
@@ -24716,7 +24725,8 @@ extern "C" __attribute__((visibility("default"))) const char* StellariumOhos_com
 						if (satellitePasses.size() >= 6) break;
 					}
 				}
-				// 追加活跃的「星链列车」可见过境（仅 freshly-launched 紧致编队、严格 visible=true、每批次每晚至多 1 场最佳过境）
+				// 追加活跃的「星链列车」可见过境（仅 freshly-launched 紧致编队、严格 visible=true、每批次每晚至多 1 场最佳过境）；
+				// 仅用于日历/卡片展示，过境提醒（应用内浮窗/本地订阅）按 watchlist 过滤并排除星链列车。
 				const QJsonArray trainPasses = computeOhosStarlinkTrainPasses(core, sats, nowJD, 48.0, 15.0, 2, false);
 				for (const QJsonValue& tv : trainPasses)
 				{

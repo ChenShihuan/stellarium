@@ -459,7 +459,7 @@ export default class QAbility extends UIAbility {
       request.commandName === 'setCalendarMonth' || request.commandName === 'selectCalendarDay' ||
       request.commandName === 'selectCalendarEvent' || request.commandName === 'remindCalendarEvent' ||
       request.commandName === 'viewCalendarEvent' || request.commandName === 'getNotificationSubscriptionState' ||
-      request.commandName === 'setNotificationSubscription' || request.commandName === 'setNotificationQuietHours' || request.commandName === 'loadMoreCalendarEvents' ||
+      request.commandName === 'setNotificationSubscription' || request.commandName === 'setNotificationQuietHours' || request.commandName === 'setNotificationSatelliteWatchlist' || request.commandName === 'loadMoreCalendarEvents' ||
       request.commandName === 'closeCalendarEvent') {
       if (!hasCurrentPrivacyConsent() || !this.isForeground) {
         this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'privacy consent and foreground are required' }));
@@ -931,7 +931,7 @@ export default class QAbility extends UIAbility {
         return;
       }
       if (request.commandName === 'setSatellitePanelSection' &&
-        !['main', 'settings', 'sources', 'imports', 'display', 'countdown', 'diagnostics'].includes(value)) {
+        !['main', 'settings', 'sources', 'imports', 'display', 'countdown', 'watchlist', 'diagnostics'].includes(value)) {
         this.finishCliRequest(request, JSON.stringify({ ok: false, error: 'unknown satellite section' }));
         return;
       }

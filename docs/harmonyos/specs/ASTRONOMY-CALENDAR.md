@@ -12,7 +12,7 @@
 | 来源 | 事件/投影 | 约束 |
 | --- | --- | --- |
 | 原生日历 `getAstronomyCalendarEvents` | 节气、月相、流星雨极大、行星事件、日/月食；其它观测星球为行星事件、伴星相位/食、行星季节 | 不包含卫星过境；地球支持 `solar-term` / `moon-phase` / `meteor-peak` / `planetary-event` / `solar-eclipse` / `lunar-eclipse` |
-| 近 48 小时卫星过境 | `satellite-pass`，由 `getTonightEvents` 经 `parseTonightSatellitePassesToCalendarEvents` 转换 | 仅地球；目录更新或天气/位置上下文中刷新；仅覆盖与当前 48 小时窗口相交的月份 |
+| 近 48 小时卫星过境 | `satellite-pass`，由 `getTonightEvents` 经 `parseTonightSatellitePassesToCalendarEvents` 转换 | 仅地球；目录更新或天气/位置上下文中刷新；仅覆盖与当前 48 小时窗口相交的月份；过境卫星名单默认 ISS/天宫/哈勃 + 自定义最多 6 颗（`satelliteIds` 选项），星链列车追加展示维持现状 |
 | 保存的卫星凌掩/凌日 | `satellite-solar-transit` / `satellite-lunar-transit` / `satellite-planet-transit`，`satelliteTransit` 元数据 | 仅地球；含整次快照条目与单条条目；按物理事件 ID 去重合并条件名 |
 | 保存的掩星预报 | `occultation` 元数据及五种 `occultation-*` 预报 kind（含未知掩星） | 自动月掩亮星 + 用户保存条目/单条条目；共享 `OccultationDetailPage` |
 | 火箭发射 / 航天器再入 | `rocket-launch`、`spacecraft-reentry`，ID 为 `rocket:<id>` / `reentry:<id>` | 仅地球；火箭发射受 `ROCKET_LAUNCH_FEATURE_ENABLED` 门控；目录经长任务命令载入 |

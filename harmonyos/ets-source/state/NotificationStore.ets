@@ -1,4 +1,5 @@
 import { AstronomyReminderItem } from '../qability/AstronomyReminderService'
+import { SatellitePassWatchlistCandidate, SatellitePassWatchlistEntry } from '../common/derive/satellitePassWatchlist'
 
 // 通知授权、订阅偏好与提醒列表 UI 状态（设置页 NotificationSection 及日历/小组件共用）。
 @Observed
@@ -19,6 +20,13 @@ export class NotificationStore {
   topicTransient: boolean = false
   // 应用内卫星过境浮窗提醒（30 分钟内自动弹出 3D 轨道过境卡，不依赖系统通知权限）
   inAppSatellitePassAlertEnabled: boolean = true
+  // 卫星过境提醒自定义名单（默认固定为 ISS / 天宫 / 哈勃，此处仅保存用户额外添加的卫星，最多 6 颗）
+  satellitePassCustom: SatellitePassWatchlistEntry[] = []
+  // 设置页自定义卫星搜索状态（由 SatellitePassWatchlistController 写入，供 @ObjectLink 刷新）
+  satelliteWatchlistQuery: string = ''
+  satelliteWatchlistResults: SatellitePassWatchlistCandidate[] = []
+  satelliteWatchlistSearching: boolean = false
+  satelliteWatchlistMessage: string = ''
   subscriptionHighlightOnly: boolean = false
   // 通知时机策略：'smart'（按天象最佳观测窗口）| 'day_before'（提前一天傍晚预告）| 'just_in_time'（临场前 1 小时）
   timingMode: string = 'smart'

@@ -11,6 +11,8 @@ import {
   ModalCardModifier, ModalDialogHeader, ModalScrim, modalButtonBackground, modalButtonTextColor
 } from '../../common/ui/ModalDialog'
 import { SatelliteStore } from '../../state/SatelliteStore'
+import { NotificationStore } from '../../state/NotificationStore'
+import { SatellitePassWatchlistSection } from '../satellite/SatellitePassWatchlistSection'
 import { isCustomSatelliteSource, satelliteSourceHost, satelliteSourceLabel } from '../../state/SatelliteSourceText'
 import { SatelliteArchetype, classifySatelliteArchetype, satelliteVisualProfile } from '../../form/SatelliteVisualRegistry'
 import { satelliteIconResource } from '../../form/WidgetVisuals'
@@ -25,6 +27,7 @@ import { satelliteIconResource } from '../../form/WidgetVisuals'
 @Component
 export struct SatellitesPanel {
   @ObjectLink satelliteStore: SatelliteStore
+  @ObjectLink notificationStore: NotificationStore
   @State private c: ThemeSlots = DEFAULT_SLOTS
   @State private sectionDirection: number = 1
   @State private expandedComplexIds: string[] = []
@@ -68,6 +71,10 @@ export struct SatellitesPanel {
   onQueryChange: (value: string) => void = () => {}
   onSubmitQuery: () => void = () => {}
   onSearchObject: (item: SatelliteListItem) => void = () => {}
+  // 过境提醒卫星名单（默认 ISS/天宫/哈勃固定 + 自定义最多 6 颗）
+  onSatelliteWatchlistQueryChange: (query: string) => void = () => {}
+  onAddSatellitePassWatchlist: (id: string) => void = () => {}
+  onRemoveSatellitePassWatchlist: (id: string) => void = () => {}
 
   onWillApplyTheme(theme: Theme): void { this.c = slotsFromTheme(theme) }
 
@@ -1054,6 +1061,11 @@ export struct SatellitesPanel {
 
       // 2. 进阶功能导航卡片组
       Column({ space: 8 }) {
+        this.advancedMenuItem('sat_pass_watchlist',
+          this.isZh()
+            ? `默认 ISS / 天宫 / 哈勃 · 自定义 ${this.notificationStore.satellitePassCustom.length}/6 颗`
+            : `ISS / CSS / Hubble by default · custom ${this.notificationStore.satellitePassCustom.length}/6`,
+          'watchlist')
         this.advancedMenuItem('sat_display_settings',
           this.isZh() ? '轨道线、名称标签、图标模式与可见性过滤' : 'Orbit lines, labels, icons & visibility',
           'display')
@@ -1146,6 +1158,15 @@ export struct SatellitesPanel {
         } else if (this.satelliteStore.satPanelSection === 'countdown') {
           Column({ space: 10 }) {
             this.countdownContent()
+          }.width('100%').alignItems(HorizontalAlign.Start).transition(this.sectionTransition())
+        } else if (this.satelliteStore.satPanelSection === 'watchlist') {
+          Column({ space: 10 }) {
+            SatellitePassWatchlistSection({
+              notificationStore: this.notificationStore,
+              onSearchQueryChange: (query: string) => { this.onSatelliteWatchlistQueryChange(query) },
+              onAddSatellite: (id: string) => { this.onAddSatellitePassWatchlist(id) },
+              onRemoveSatellite: (id: string) => { this.onRemoveSatellitePassWatchlist(id) }
+            })
           }.width('100%').alignItems(HorizontalAlign.Start).transition(this.sectionTransition())
         } else if (this.satelliteStore.satPanelSection === 'diagnostics') {
           Column({ space: 10 }) {

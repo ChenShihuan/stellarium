@@ -347,6 +347,7 @@ const UI_STRINGS: Record<string, Record<string, string>> = {
   'sat_old_orbits': { 'en': 'Some orbits are outdated. Update before planning a pass.', 'zh_CN': '部分轨道已过期，安排观测前请更新。' },
   'sat_display_settings': { 'en': 'Sky display', 'zh_CN': '星图显示' },
   'sat_timer_settings': { 'en': 'Observation timer', 'zh_CN': '观测倒计时' },
+  'sat_pass_watchlist': { 'en': 'Pass watchlist', 'zh_CN': '过境提醒卫星名单' },
   'sat_data_details': { 'en': 'Data details', 'zh_CN': '数据详情' },
   'sat_add_from_sources': { 'en': 'Allow new satellites from all sources', 'zh_CN': '允许各来源添加新卫星' },
   'sat_merge_policy': { 'en': 'The newer orbit wins for each NORAD ID. Invalid online sources are skipped; an invalid import batch is rejected in full. Source switches only control adding new satellites.', 'zh_CN': '同一 NORAD 编号保留较新的轨道。在线坏源单独跳过；导入批次有损坏则整批拒绝。来源开关仅控制添加新卫星。' },

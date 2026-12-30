@@ -279,13 +279,14 @@ test('parseTonightSatellitePassesToCalendarEvents formats Starlink Train cards c
 
 test('AstronomySubscriptionFeedLoader includes high-value (>=20°) Starlink Train passes with 1-per-batch dedup', async () => {
   const calendar = loadTs('state/AstronomyCalendarEvent.ts');
+  const watchlist = loadTs('common/derive/satellitePassWatchlist.ts');
   const loaderSrc = loadTs('capability/AstronomySubscriptionFeed.ets');
   const Loader = new Function(
     'I18n',
     'calendarText',
     'calendarSolarTermTitle',
     'calendarMoonPhaseTitle',
-    calendar + loaderSrc + ';return AstronomySubscriptionFeedLoader',
+    calendar + watchlist + loaderSrc + ';return AstronomySubscriptionFeedLoader',
   )({ getLanguage: () => 'zh-CN' }, (_l, zh) => zh, () => '节气', () => '月相');
 
   const from = Date.now();

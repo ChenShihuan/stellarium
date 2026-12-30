@@ -77,6 +77,7 @@
     "capability/RedLightController.ets",
     "capability/RemoteCalendarFeedService.ets",
     "capability/SatelliteController.ets",
+    "capability/SatellitePassWatchlistController.ets",
     "capability/SatelliteTransitController.ets",
     "capability/ScriptPlaybackController.ets",
     "capability/SearchController.ets",
@@ -337,6 +338,7 @@
     "panels/quick/QuickStargazingStrip.ets",
     "panels/satellite/SatelliteGroupSelector.ets",
     "panels/satellite/SatellitePassAlertCard.ets",
+    "panels/satellite/SatellitePassWatchlistSection.ets",
     "panels/search/CatalogFilterRow.ets",
     "panels/search/SearchBar.ets",
     "panels/search/SearchCalendarStrip.ets",
@@ -583,6 +585,8 @@
     "nomenclature-toggle-craters",
     "nomenclature-toggle-labels",
     "nomenclature-toggle-terminator",
+    "notifSatPassWatchlist",
+    "notifSatPassWatchlistSearch",
     "obj-add-plan",
     "obj-record-observation",
     "obj-share-link",
@@ -745,6 +749,7 @@
     "search-browser-scroll",
     "search-category-picker",
     "search-filter-picker",
+    "settingsOpenSatPassWatchlist",
     "sky-keyboard-target",
     "skyZoomInButton",
     "skyZoomOutButton",
@@ -841,11 +846,11 @@
     "satellites-",
     "search-category-"
   ],
-  "totalIdAnchors": 309,
+  "totalIdAnchors": 312,
   "count": {
     "panels": 40,
-    "staticIds": 223,
+    "staticIds": 226,
     "dynamicIdPrefixes": 85,
-    "totalIdAnchors": 309
+    "totalIdAnchors": 312
   }
 }

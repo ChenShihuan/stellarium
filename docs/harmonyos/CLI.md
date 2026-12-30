@@ -743,8 +743,9 @@ node scripts/stellarium-cli.mjs --command applyCollaborationSession --payload '<
 | `getNotificationSubscriptionState` | 空 | 读取偏好、分类状态、真实排程结果及错误 |
 | `setNotificationSubscription` | `astronomy|on/off` 或 `satellite|on/off` | 等待持久化及分类重排；失败回退/取消失败均返回 ok:false |
 | `setNotificationQuietHours` | JSON `{enabled,startMinutes,endMinutes}` | 分钟为 0–1439 整数；保存静默时段并返回实际结果，仅前台且隐私已同意可用 |
+| `setNotificationSatelliteWatchlist` | JSON 数组：字符串 NORAD ID 或 `{id,name,englishName}`，最多 6 项 | 保存卫星过境提醒自定义名单（默认固定 ISS 25544 / 天宫 48274 / 哈勃 20580），并触发卫星订阅重排；`getNotificationSubscriptionState.state.satellitePassCustom` 可回读 |
 
-`openUiPanel calendar` 打开图文时间线；`openUiPanel settingsPrivacy` 打开触觉/通知设置。天象日历已叠加日月食、卫星过境、保存凌掩/掩星、火箭/再入与云端动态事件，流星雨时间为目录模型估算。卫星订阅传显式真实历元 `startJD`，原生 `getPassPredictionsAtEpoch()` 以只读方式独立预测（OEM 优先、窗口外回退 TLE/SGP4）；`explicit_epoch_prediction_unsupported` 仅保留为兼容失败封闭，不回退到修改模拟时间的旧预测器。提醒 CLI 与界面共同读取本地偏好，保留系统 ID、事件时刻和返回路由；不可用时明确失败，不能把“请求已接收”当作提醒生效。日历详情当前没有专用语义滚动命令（`setAstroScroll` 仅用于天文计算面板），真机验证详情下方操作按钮时使用 `uitest uiInput swipe` 手势滚动后按 `ohos-ui-dump` 边界命中；详见 `specs/HAPTIC-FEEDBACK-TRIAL.md`、`specs/ASTRONOMY-CALENDAR.md`。
+`openUiPanel calendar` 打开图文时间线；`openUiPanel settingsPrivacy` 打开触觉/通知设置。天象日历已叠加日月食、卫星过境、保存凌掩/掩星、火箭/再入与云端动态事件，流星雨时间为目录模型估算。卫星订阅传显式真实历元 `startJD`，原生 `getPassPredictionsAtEpoch()` 以只读方式独立预测（OEM 优先、窗口外回退 TLE/SGP4）；`explicit_epoch_prediction_unsupported` 仅保留为兼容失败封闭，不回退到修改模拟时间的旧预测器。过境提醒卫星名单详细设置位于卫星插件面板（`setSatellitePanelSection watchlist` 或设置页通知区直链），`getTonightEvents` 支持可选 JSON `{satelliteIds:[...]}`（默认 ISS/天宫/哈勃，最多 9 颗）统一驱动近 48h 过境、天象日历与桌面卡片；星链列车展示与订阅维持现状。提醒 CLI 与界面共同读取本地偏好，保留系统 ID、事件时刻和返回路由；不可用时明确失败，不能把“请求已接收”当作提醒生效。日历详情当前没有专用语义滚动命令（`setAstroScroll` 仅用于天文计算面板），真机验证详情下方操作按钮时使用 `uitest uiInput swipe` 手势滚动后按 `ohos-ui-dump` 边界命中；详见 `specs/HAPTIC-FEEDBACK-TRIAL.md`、`specs/ASTRONOMY-CALENDAR.md`。
 
 ## PC 响应式布局与触控诊断
 

@@ -6,7 +6,6 @@ import { UI_OPTION_ANIMATION_MS, UI_RADIUS_CARD, UI_RADIUS_CONTROL, UI_RADIUS_PI
 import { uiFadeUpTransition } from '../../common/ui/UiMotion'
 import { InfoTipButton } from '../../common/ui/InfoTipButton'
 import { DEFAULT_SLOTS, ThemeSlots, slotsFromTheme } from '../../state/StellariumTheme'
-import { AstronomyReminderItem } from '../../qability/AstronomyReminderService'
 import { ROCKET_LAUNCH_FEATURE_ENABLED, WIDGETS_FEATURE_ENABLED } from '../../common/config/OhosFeatureFlags'
 import {
   NotificationTimingMode,
@@ -72,7 +71,6 @@ export struct NotificationSection {
   @StorageProp('stellariumReadableUi') readableUi: boolean = false
   @Prop notificationEnabled: boolean
   @Prop notificationBusy: boolean
-  @Prop reminderCount: number
   @Prop statusText: string
   @Prop @Watch('syncToggles') astronomyEventsEnabled: boolean
   @Prop @Watch('syncToggles') satellitePassEnabled: boolean
@@ -84,6 +82,7 @@ export struct NotificationSection {
   @Prop @Watch('syncToggles') topicRocket: boolean = false
   @Prop @Watch('syncToggles') topicTransient: boolean = false
   @Prop @Watch('syncToggles') inAppSatellitePassAlertEnabled: boolean = true
+  @Prop satellitePassCustomCount: number = 0
   @Prop @Watch('syncToggles') subscriptionHighlightOnly: boolean = false
   @Prop timingMode: string = 'smart'
   @Prop regionId: string = 'follow'
@@ -106,9 +105,6 @@ export struct NotificationSection {
   @Prop dndStartMinutes: number
   @Prop dndEndMinutes: number
   @Prop passLeadMinutes: number
-  @Prop reminders: AstronomyReminderItem[] = []
-  @Prop reminderListLoaded: boolean = false
-  @Prop reminderListError: string = ''
   @Prop preferencesBusy: boolean = false
   @Prop preferencesError: string = ''
   @Prop astronomySubscriptionStatus: string = ''
@@ -125,6 +121,7 @@ export struct NotificationSection {
   onToggleDigest: (enabled: boolean) => void = () => {}
   onToggleTopic: (topic: NotificationTopicId, enabled: boolean) => void = () => {}
   onToggleInAppSatellitePassAlert: (enabled: boolean) => void = () => {}
+  onOpenSatellitePassWatchlist: () => void = () => {}
   onToggleHighlightOnly: (enabled: boolean) => void = () => {}
   onApplyPreset: (presetId: SubscriptionPresetId) => void = () => {}
   onTimingModeChange: (mode: string) => void = () => {}
@@ -140,10 +137,6 @@ export struct NotificationSection {
   onScheduleNextMeteor: () => void = () => {}
   onOpenCalendar: () => void = () => {}
   onOpenWidgetStudio: () => void = () => {}
-  onRefreshReminders: () => void = () => {}
-  onPreviewReminder: (item: AstronomyReminderItem) => void = () => {}
-  onCancelReminder: (id: number) => void = () => {}
-  onClearReminders: () => void = () => {}
   onScheduleCountdown: (minutes: number) => void = () => {}
   onScheduleCalendarAt: (timestamp: number) => void = () => {}
   onScheduleAlarm: (hour: number, minute: number) => void = () => {}
@@ -212,19 +205,6 @@ export struct NotificationSection {
     if (mode === 'day_before') return this.tr('前一日 19:00 预告 · 本地提醒', 'Day before 19:00 · Local')
     if (mode === 'just_in_time') return this.tr('发生前 1 小时 · 本地提醒', '1h before event · Local')
     return this.tr(smartZh, smartEn)
-  }
-
-  private reminderTimeText(item: AstronomyReminderItem): string {
-    const dt = item.dateTime
-    if (dt === null || dt === undefined) return this.t('倒计时或周期提醒 · 由系统管理')
-    const pad = (v: number): string => String(v).padStart(2, '0')
-    return `${dt.year}-${pad(dt.month)}-${pad(dt.day)} ${pad(dt.hour)}:${pad(dt.minute)}`
-  }
-
-  private sourceBadgeText(item: AstronomyReminderItem): string {
-    if (item.subscription === 'widget') return this.tr('小组件', 'Widget')
-    if (item.subscription === 'astronomy' || item.subscription === 'satellite') return this.tr('自动订阅', 'Auto')
-    return this.tr('日历预约', 'Booked')
   }
 
   private chooseQuietTime(start: boolean): void {
@@ -444,8 +424,8 @@ export struct NotificationSection {
         this.topicSwitchRow({
           title: this.tr('空间站与亮卫星过境', 'Station Passes'),
           timingHint: this.tr(`峰值前 ${this.passLeadMinutes} 分钟 · 本地+云端续接`, `${this.passLeadMinutes}m before peak · Hybrid`),
-          detailTip: this.tr(`按当前观测点计算国际空间站（ISS）与中国空间站（天宫）可见过境，在最亮峰值前 ${this.passLeadMinutes} 分钟提醒并避开静默时段。近期使用时由本机离线提醒；超过 2 天未打开应用时，通过华为 Push 按约 5 km 模糊网格自动续接推送（仅绑定匿名推送令牌，不上传精确位置）。`,
-            `Tracks visible ISS & Tiangong passes ${this.passLeadMinutes}m before peak respecting quiet hours. Uses offline local reminders first and hands off to Huawei Push via a 5 km fuzzed grid if the app stays closed for >2 days.`),
+          detailTip: this.tr(`按当前观测点计算国际空间站（ISS）、中国空间站（天宫）与哈勃空间望远镜及过境提醒卫星名单中自定义卫星的可见过境，在最亮峰值前 ${this.passLeadMinutes} 分钟提醒并避开静默时段。近期使用时由本机离线提醒；超过 2 天未打开应用时，国际空间站与中国空间站过境通过华为 Push 按约 5 km 模糊网格自动续接推送（仅绑定匿名推送令牌，不上传精确位置）。`,
+            `Tracks visible ISS, Tiangong, Hubble and satellites in the custom pass watchlist ${this.passLeadMinutes}m before peak respecting quiet hours. Uses offline local reminders first; ISS & Tiangong passes hand off to Huawei Push via a 5 km fuzzed grid if the app stays closed for >2 days.`),
           isOn: this.satelliteOn,
           onFlip: (v: boolean) => { this.satelliteOn = v; this.onToggleTopic('satellite', v) }
         })
@@ -504,8 +484,8 @@ export struct NotificationSection {
         this.topicSwitchRow({
           title: this.tr('应用内卫星过境浮窗', 'In-App Pass Banner'),
           timingHint: this.tr('过境前 30 分钟弹出 3D 卡片 · 应用内', '3D orbit card 30m ahead · In-app'),
-          detailTip: this.tr('打开星象仪时，若 30 分钟内有国际空间站或中国空间站（天宫）可见过境，自动在星图上方弹出 3D 轨道过境提醒卡；纯应用内提示，不依赖系统通知权限。',
-            'Shows an in-app 3D orbit pass card on the star map whenever ISS or Tiangong has a visible pass within 30 minutes. Works without system notification permission.'),
+          detailTip: this.tr('打开星象仪时，若 30 分钟内有国际空间站（ISS）、中国空间站（天宫）、哈勃空间望远镜或过境提醒卫星名单中的自定义卫星过境，自动在星图上方弹出 3D 轨道过境提醒卡；纯应用内提示，不依赖系统通知权限。',
+            'Shows an in-app 3D orbit pass card on the star map when a satellite from the pass watchlist (ISS, Tiangong, Hubble or custom additions) passes within 30 minutes. Works without system notification permission.'),
           isOn: this.inAppSatPassOn,
           onFlip: (v: boolean) => { this.inAppSatPassOn = v; this.onToggleInAppSatellitePassAlert(v) }
         })
@@ -659,64 +639,7 @@ export struct NotificationSection {
         .border({ width: 1, color: this.c.dividerSoft })
         .borderRadius(UI_RADIUS_CARD)
 
-      // 5. 统一「已预约提醒」列表（应用订阅 + 日历预约 + 桌面小组件预约全部聚合）
-      Column({ space: 6 }) {
-        Row({ space: 6 }) {
-          Row({ space: 2 }) {
-            Text(this.t('已注册提醒（') + String(this.reminderCount) + this.t('）'))
-              .fontSize(panelFontSize(13, this.readableUi)).fontColor(this.c.text)
-            InfoTipButton({
-              title: this.t('已注册提醒'),
-              tip: WIDGETS_FEATURE_ENABLED
-                ? this.tr('聚合显示自动订阅、日历手动预约与桌面小组件预约的系统代理提醒；在任意位置取消都会同步更新。',
-                  'Shows all system agent reminders from subscriptions, calendar bookings, and desktop widgets in sync.')
-                : this.tr('聚合显示自动订阅与日历手动预约的系统代理提醒；在任意位置取消都会同步更新。',
-                  'Shows all system agent reminders from subscriptions and calendar bookings in sync.')
-            })
-          }.layoutWeight(1).alignItems(VerticalAlign.Center)
-          this.action(this.t('刷新'), !this.notificationBusy, () => { this.onRefreshReminders() })
-          if (this.reminders.length > 0) {
-            this.action(this.t('清除全部'), !this.notificationBusy, () => { this.onClearReminders() })
-          }
-        }
-          .width('100%')
-          .padding({ left: 10, right: 10, top: 8 })
-        if (!this.reminderListLoaded && this.reminders.length === 0) {
-          this.hint(this.t('点击刷新读取系统提醒。'))
-        } else if (this.reminders.length === 0) {
-          this.hint(this.t('尚未注册提醒。'))
-        } else {
-          ForEach(this.reminders, (item: AstronomyReminderItem) => {
-            Row({ space: 6 }) {
-              Column({ space: 2 }) {
-                Row({ space: 4 }) {
-                  Text(this.sourceBadgeText(item))
-                    .fontSize(panelFontSize(9, this.readableUi))
-                    .fontColor(this.c.accent)
-                    .padding({ left: 5, right: 5, top: 1, bottom: 1 })
-                    .backgroundColor(this.c.soft)
-                    .borderRadius(UI_RADIUS_PILL)
-                  Text(item.title).fontSize(panelFontSize(12, this.readableUi)).fontColor(this.c.text)
-                    .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
-                }.width('100%').alignItems(VerticalAlign.Center)
-                Text(this.reminderTimeText(item)).fontSize(panelFontSize(10, this.readableUi)).fontColor(this.c.sub)
-                  .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
-              }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-              this.action(this.t('查看'), !this.notificationBusy, () => { this.onPreviewReminder(item) })
-              this.action(this.t('取消'), !this.notificationBusy, () => { this.onCancelReminder(item.reminderId) })
-            }
-              .width('100%')
-              .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-          }, (item: AstronomyReminderItem) => `${item.reminderId}:${item.title}:${item.subscription ?? ''}`)
-        }
-      }
-        .width('100%')
-        .padding({ bottom: 8 })
-        .backgroundColor(this.c.bg)
-        .border({ width: 1, color: this.c.dividerSoft })
-        .borderRadius(UI_RADIUS_CARD)
-
-      // 6. 桌面小组件工作台快捷入口（受 WIDGETS_FEATURE_ENABLED 门控）
+      // 5. 桌面小组件工作台快捷入口（受 WIDGETS_FEATURE_ENABLED 门控）
       if (WIDGETS_FEATURE_ENABLED) {
         Row({ space: 8 }) {
           Column({ space: 2 }) {
@@ -740,9 +663,46 @@ export struct NotificationSection {
           .alignItems(VerticalAlign.Center)
       }
 
+      // 6. 过境提醒卫星名单入口（通知区最底部独立 item，点击跳转卫星面板 watchlist 分区）
+      Column({ space: 2 }) {
+        Row({ space: 8 }) {
+          Column({ space: 2 }) {
+            Text(this.tr('过境提醒卫星名单', 'Pass Watchlist'))
+              .fontSize(panelFontSize(13, this.readableUi))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.c.text)
+            Text(this.tr(
+              `默认 ISS / 天宫 / 哈勃 · 已自定义 ${this.satellitePassCustomCount}/6 颗`,
+              `ISS / Tiangong / Hubble · ${this.satellitePassCustomCount}/6 custom`))
+              .fontSize(panelFontSize(10, this.readableUi))
+              .fontColor(this.c.sub)
+          }
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1)
+          Text(this.tr('去设置 ›', 'Manage ›'))
+            .fontSize(panelFontSize(11, this.readableUi))
+            .fontColor(this.c.accent)
+        }
+          .width('100%')
+          .alignItems(VerticalAlign.Center)
+        Text(this.tr(
+          '仅 48 小时内可见过境且提醒时刻不在静默时段时才会生成提醒；详细名单在卫星面板设置。',
+          'Reminders are created only for visible passes within 48h outside quiet hours; edit the list in the Satellites panel.'))
+          .fontSize(panelFontSize(10, this.readableUi))
+          .fontColor(this.c.sub)
+          .width('100%')
+      }
+        .width('100%')
+        .padding({ left: 12, right: 10, top: 8, bottom: 8 })
+        .backgroundColor(this.c.soft)
+        .border({ width: 1, color: this.c.border })
+        .borderRadius(UI_RADIUS_CARD)
+        .id('settingsOpenSatPassWatchlist')
+        .clickEffect({ level: ClickEffectLevel.LIGHT })
+        .onClick(() => { this.onOpenSatellitePassWatchlist() })
+
       if (this.statusText.length > 0) { this.hint(this.t(this.statusText)) }
       if (this.preferencesError.length > 0) { this.hint(this.t(this.preferencesError)) }
-      if (this.reminderListError.length > 0) { this.hint(this.t(this.reminderListError)) }
     }.width('100%')
   }
 }

@@ -38,6 +38,8 @@ export interface AstronomyCalendarHostHooks {
   observerContext?(): CalendarObserverContext
   onFilterChanged?(): void
   remoteEntries?(): RemoteCalendarEntry[]
+  // 卫星过境 watchlist（默认 ISS/天宫/哈勃 + 自定义最多 6 颗），传给 getTonightEvents 计算近 48h 过境。
+  satellitePassWatchlistIds?(): string[]
   savedTransitEntries?(): Array<SatelliteTransitSavedEntry>
   savedTransitHiddenEvents?(): Array<SatelliteTransitHiddenEvent>
   occultationEntries?(): Array<OccultationCalendarEntry>
@@ -317,7 +319,12 @@ export class AstronomyCalendarController {
     }
     this.store.satellitePassesLoading = true
     try {
-      this.port.requestInteractive('getTonightEvents', '', (response: StellariumBridgeResponse): void => {
+      const watchlistIds = this.hooks.satellitePassWatchlistIds !== undefined
+        ? this.hooks.satellitePassWatchlistIds() : []
+      const payload = watchlistIds.length > 0
+        ? JSON.stringify({ satelliteIds: watchlistIds })
+        : ''
+      this.port.requestInteractive('getTonightEvents', payload, (response: StellariumBridgeResponse): void => {
         if (this.disposed || sequence !== this.sequence) return
         this.store.satellitePassesLoading = false
         if (response.ok !== true) return

@@ -8,7 +8,7 @@ import { hasCurrentPrivacyConsent, invalidatePrivacyConsentCache, primePrivacyCo
 import { NotificationStore } from '../state/NotificationStore'
 import { AstronomyCalendarEvent } from '../state/AstronomyCalendarEvent'
 import { AstronomyCalendarReminderResult } from './AstronomyCalendarController'
-import { AstronomySubscriptionCategory, AstronomySubscriptionFeed, subscriptionCandidates } from '../qability/AstronomySubscriptionPolicy'
+import { AstronomySubscriptionCategory, AstronomySubscriptionFeed, SATELLITE_SUBSCRIPTION_CANDIDATE_LIMIT, subscriptionCandidates } from '../qability/AstronomySubscriptionPolicy'
 import {
   NotificationTimingMode,
   NotificationTopicId,
@@ -27,6 +27,7 @@ import { MoonPhaseItem, SeasonEvent } from '../common/types/StellariumTypes'
 import { MeteorShowerItem } from '../common/types/MainWindowModels'
 import { ROCKET_LAUNCH_FEATURE_ENABLED } from '../common/config/OhosFeatureFlags'
 import { isSatelliteTransitKind } from '../common/derive/satelliteTransitCalendar'
+import { SatellitePassWatchlistEntry, normalizeSatellitePassWatchlistEntries } from '../common/derive/satellitePassWatchlist'
 
 export interface SyncedWidgetReminderEntry {
   eventId: string
@@ -83,6 +84,7 @@ export interface NotificationHostHooks {
   observerLatitude?(): number
   observerLongitude?(): number
   bortleScale?(): number
+  onSatellitePassWatchlistChanged?(): void
 }
 
 export class NotificationController {
@@ -128,6 +130,7 @@ export class NotificationController {
       topicRocket: ROCKET_LAUNCH_FEATURE_ENABLED ? this.store.topicRocket : false,
       topicTransient: this.store.topicTransient,
       inAppSatellitePassAlertEnabled: this.store.inAppSatellitePassAlertEnabled,
+      satellitePassCustom: normalizeSatellitePassWatchlistEntries(this.store.satellitePassCustom),
       highlightOnly: this.store.subscriptionHighlightOnly,
       timingMode: normalizeTimingMode(this.store.timingMode),
       regionId: normalizeObserverRegionId(this.store.regionId)
@@ -145,6 +148,8 @@ export class NotificationController {
     this.store.topicRocket = ROCKET_LAUNCH_FEATURE_ENABLED && value.topicRocket === true
     this.store.topicTransient = value.topicTransient === true
     this.store.inAppSatellitePassAlertEnabled = value.inAppSatellitePassAlertEnabled !== false
+    this.store.satellitePassCustom = normalizeSatellitePassWatchlistEntries(
+      value.satellitePassCustom !== undefined ? value.satellitePassCustom : [])
     this.store.subscriptionHighlightOnly = value.highlightOnly === true
     this.store.timingMode = normalizeTimingMode(value.timingMode)
     // 通知暂时专注当前地球观测位置，统一跟随当前位置（避免旧自定义区域残留）
@@ -154,6 +159,9 @@ export class NotificationController {
     this.store.dndStartMinutes = value.dndStartMinutes
     this.store.dndEndMinutes = value.dndEndMinutes
     this.store.passLeadMinutes = value.passLeadMinutes
+    if (this.hooks.onSatellitePassWatchlistChanged !== undefined) {
+      this.hooks.onSatellitePassWatchlistChanged()
+    }
   }
 
   public loadPreferences(): Promise<void> {
@@ -342,6 +350,19 @@ export class NotificationController {
     this.store.inAppSatellitePassAlertEnabled = enabled
     // 纯应用内浮窗偏好：无需触发系统通知授权、本地代理对账或云端推送同步
     this.persistPreferences(false, undefined, 160)
+  }
+
+  // 卫星过境提醒自定义名单（默认 ISS/天宫/哈勃固定，自定义最多 6 颗）。
+  // 变更后立即落盘并重新对账卫星订阅；宿主经 onSatellitePassWatchlistChanged 同步弹窗/日历/卡片。
+  public setSatellitePassWatchlist(entries: SatellitePassWatchlistEntry[]): void {
+    const normalized = normalizeSatellitePassWatchlistEntries(entries)
+    const before = normalizeSatellitePassWatchlistEntries(this.store.satellitePassCustom)
+    if (JSON.stringify(normalized) === JSON.stringify(before)) return
+    this.store.satellitePassCustom = normalized
+    this.persistPreferences(true, ['satellite'])
+    if (this.hooks.onSatellitePassWatchlistChanged !== undefined) {
+      this.hooks.onSatellitePassWatchlistChanged()
+    }
   }
 
   private authorizationRun: Promise<boolean> | undefined = undefined
@@ -787,10 +808,10 @@ export class NotificationController {
       }
       if (!failure) {
         if (category === 'satellite') {
-          // 若本地 6 场限额已截断，则只上报实际覆盖到的最后一场峰值 + 5 分钟，
-          // 让第 7 场起由云端无缝续接；未截断时本机已覆盖完整 48 小时，上报 46 小时安全覆盖线。
+          // 若本地候选达到上限被截断，则只上报实际覆盖到的最后一场峰值 + 5 分钟，
+          // 让后续过境由云端无缝续接；未截断时本机已覆盖完整 48 小时，上报 46 小时安全覆盖线。
           const horizon46h = Date.now() + 46 * 3600000
-          if (candidates.length >= 6 && scheduled > 0) {
+          if (candidates.length >= SATELLITE_SUBSCRIPTION_CANDIDATE_LIMIT && scheduled > 0) {
             const lastScheduledAt = candidates[Math.min(scheduled, candidates.length) - 1].at
             this.localSatelliteCoveredUntilMs = Math.min(horizon46h, lastScheduledAt + 5 * 60000)
           } else {
