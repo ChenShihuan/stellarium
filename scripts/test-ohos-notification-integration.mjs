@@ -326,8 +326,7 @@ test('notification landing routes dispatch notification-settings, satellite pass
 
   host.cardRoute = JSON.stringify({ panel: 'notification-settings' });
   host.consumeCardRoute();
-  assert.equal(host.configTab, -1);
-  assert.deepEqual(calls.splice(0), [['panel', 'settings']]);
+  assert.deepEqual(calls.splice(0), [['panel', 'notifications']]);
 
   const passAt = Date.parse('2030-11-20T12:30:00Z');
   host.cardRoute = JSON.stringify({
@@ -523,7 +522,8 @@ test('settings panel defaults to Device & Privacy (-1) and resolves more as rout
   assert.match(canGoBackBlock, /this\.panelNavigationDepth > 0 \|\| panelRouteParent\(this\.activePanel\)\.length > 0/);
 
   const settingsLoad = main.slice(main.indexOf("} else if (panel === 'settings') {"), main.indexOf("} else if (panel === 'place') {"));
-  assert.match(settingsLoad, /if \(this\.configTab === -1\) void this\.notificationCtl\(\)\.refreshStatus\(\)/);
+  assert.doesNotMatch(settingsLoad, /this\.configTab === -1\).*refreshStatus/);
+  assert.match(main, /if \(panel === 'notifications'\) \{\s*void this\.notificationCtl\(\)\.refreshStatus\(\)/);
 });
 
 test('in-app satellite pass alert renders rounded 3D orthographic Earth orbit card with offline fallback and preview trigger', () => {
@@ -541,17 +541,16 @@ test('in-app satellite pass alert renders rounded 3D orthographic Earth orbit ca
   assert.ok(main.includes('SatellitePassAlertCard({'), 'MainWindowNativeNode must mount SatellitePassAlertCard');
   assert.ok(main.includes('this.satAlertCardWidth()') && main.includes('this.satAlertCardHeight()'),
     'isUiPoint must protect full SatellitePassAlertCard touch bounds');
-  assert.ok(main.includes('previewSatPassCard: () => { this.previewSatellitePassAlertCard() }'),
-    'Settings Live View section must expose pass card preview hook');
+  assert.ok(main.includes('private previewSatellitePassAlertCard()'),
+    'host must retain the pass card preview capability used by CLI and in-app cards');
   assert.ok(ability.includes("commandName === 'previewSatellitePassCard'") &&
     main.includes("commandName === 'previewSatellitePassCard'") &&
     block(main, "if (commandName === 'previewSatellitePassCard')", "if (commandName === 'setLayerTab')")
       .includes('this.previewSatellitePassAlertCard()'),
     'previewSatellitePassCard CLI must be whitelisted in QAbility and dispatch to the existing preview card');
 
-  const notifSrc = read('panels/settings/NotificationSection.ets');
-  assert.ok(notifSrc.includes('onPreviewSatPassCard'), 'NotificationSection must expose preview pass card button');
-  assert.ok(!notifSrc.includes('RegionScopePicker'), 'NotificationSection must not expose custom region picker');
+  const notifSrc = read('panels/panels/NotificationsPanel.ets');
+  assert.ok(!notifSrc.includes('RegionScopePicker'), 'NotificationsPanel must not expose custom region picker');
 });
 
 test('calendar eclipse map integrates Petal Maps fullscreen explorer with shared local globe and glass header', () => {

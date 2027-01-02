@@ -264,14 +264,13 @@ export class CalendarLandingController {
     }
   }
 
-  // 通知设置直达：关闭落地横幅并打开设置面板。
+  // 通知设置直达：关闭落地横幅并打开独立的通知提醒页面。
   handleNotificationSettings(): void {
     const hooks = this.requireHooks()
     hooks.clearRoute()
     hooks.setPendingCalendarEvent('')
     hooks.dismissLandingBanner()
-    hooks.setConfigTab(-1)
-    hooks.openPanel('settings')
+    hooks.openPanel('notifications')
   }
 
   // 天象日历面板落地：定位事件月份、按推送类别切换筛选；缺事件信息时给出列表提示。

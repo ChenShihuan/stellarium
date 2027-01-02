@@ -23,7 +23,7 @@ export function moreActions(): ShellAction[] {
     { label: I18n.t('more_workspace_observing'), icon: 'observe', panel: 'observeHub', section: I18n.t('more_section_workspace') },
     // 「位置」自从 Dock 中间让位给快捷操作面板后，入口落在工作区组第 2 行（正值天体数据组标题之前）。
     { label: I18n.t('dock_place'), icon: 'location', panel: 'place', section: I18n.t('more_section_workspace') },
-    // 天象日历 / 天文计算 / 天体数据 / 脚本与自动化共用「天文与扩展」分区；天象日历与天文计算为一级入口，不再经过「天文历算」中间层。
+    // 天象日历 / 天文计算 / 天体数据 / 工具与自动化共用「天文与扩展」分区；天象日历与天文计算为一级入口，不再经过「天文历算」中间层。
     { label: I18n.getLanguage().startsWith('zh') ? '天象日历' : 'Astronomy calendar', icon: 'clock', panel: 'calendar', section: I18n.t('more_section_astronomy_extensions') },
     { label: I18n.t('i0274'), icon: 'orbit', panel: 'astro', section: I18n.t('more_section_astronomy_extensions') },
     { label: I18n.t('more_sky_data'), icon: 'satellite', panel: 'dataHub', section: I18n.t('more_section_astronomy_extensions') },
@@ -34,7 +34,7 @@ export function moreActions(): ShellAction[] {
   }
   actions.push(
     { label: I18n.t('dock_settings'), icon: 'settings', panel: 'settings', section: I18n.t('more_section_system') },
-    { label: I18n.t('panel_tools_data'), icon: 'tools', panel: 'tools', section: I18n.t('more_section_system') },
+    { label: I18n.t('panel_notifications'), icon: 'clock', panel: 'notifications', section: I18n.t('more_section_system') },
     { icon: 'help', label: I18n.t('c_help'), panel: 'help', section: I18n.t('more_section_system') }
   )
   // Development panel entry is always last and disappears from release builds.
@@ -82,7 +82,8 @@ export function automationHubActions(): ShellAction[] {
   return [
     { icon: 'script', label: I18n.t('panel_scripts'), panel: 'scripts' },
     { icon: 'catalog_constellation', label: I18n.t('sky_culture_maker_title'), panel: 'skyCultureMaker' },
-    { icon: 'code', label: I18n.t('panel_commands'), panel: 'commands' }
+    { icon: 'code', label: I18n.t('panel_commands'), panel: 'commands' },
+    { icon: 'forward', label: I18n.t('panel_sky_relay'), panel: 'skyRelay' }
   ]
 }
 
@@ -228,6 +229,7 @@ export function panelRouteRoot(panel: string): string {
 
 export function panelRouteParent(panel: string): string {
   if (panel === 'observeHub' || panel === 'dataHub' || panel === 'automationHub') return 'more'
+  if (panel === 'tools') return 'more'
   if (panel === 'pluginManager') return 'dataHub'
   if (observingHubActions().some((item: ShellAction) => item.panel === panel)) return 'observeHub'
   if (skyDataHubActions().some((item: ShellAction) => item.panel === panel)) return 'dataHub'

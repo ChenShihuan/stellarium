@@ -256,6 +256,6 @@ test('HarmonyOS host shares MirrorManifestClient across calendar feed and minor 
   assert.match(panelSrc, /this\.host\.syncRemoteFeed\?\.\(\)/);
   assert.doesNotMatch(panelSrc, /RegionScopePicker/);
 
-  const notifSectionSrc = readEts('panels/settings/NotificationSection.ets');
+  const notifSectionSrc = readEts('panels/panels/NotificationsPanel.ets');
   assert.doesNotMatch(notifSectionSrc, /RegionScopePicker/);
 });

@@ -17,7 +17,7 @@ import { XiaoyiEntry } from './XiaoyiEntry'
 export struct HelpHome {
   @State private c: ThemeSlots = DEFAULT_SLOTS
   onSelectTask: (taskId: string) => void = () => {}
-  onOpenTools: () => void = () => {}
+  onOpenDiagnostics: () => void = () => {}
 
   onWillApplyTheme(theme: Theme): void { this.c = slotsFromTheme(theme) }
 
@@ -94,8 +94,8 @@ export struct HelpHome {
           .fontColor(this.c.sub)
           .lineHeight(16)
           .width('100%')
-        Button(I18n.t('panel_tools_data'))
-          .id('help-open-tools')
+        Button(I18n.t('panel_diagnostics'))
+          .id('help-open-diagnostics')
           .fontSize(13)
           .fontColor(this.c.textStrong)
           .backgroundColor(this.c.bg)
@@ -103,7 +103,7 @@ export struct HelpHome {
           .borderRadius(UI_RADIUS_CONTROL)
           .height(38)
           .width('100%')
-          .onClick(() => { this.onOpenTools() })
+          .onClick(() => { this.onOpenDiagnostics() })
 
         Text(I18n.t('help_home_offline_note'))
           .fontSize(11)

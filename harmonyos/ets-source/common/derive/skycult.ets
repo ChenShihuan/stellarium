@@ -16,9 +16,9 @@ export function isCliPanelName(panel: string): boolean {
   return [
     'search', 'time', 'quick', 'place', 'layers', 'more', 'observeHub', 'dataHub', 'automationHub',
     'observing', 'oculars', 'angleMeasure', 'navStars', 'polarScope', 'telescope',
-    'astro', 'calendar', 'widgets', 'satellites', 'meteorshowers', 'scenery3d', 'catalogs', 'settings', 'tools',
+    'astro', 'calendar', 'widgets', 'satellites', 'meteorshowers', 'scenery3d', 'catalogs', 'settings', 'notifications', 'tools',
     'calendars',
-    'scripts', 'commands', 'audio', 'skyCultureMaker', 'mosaicCamera', 'nebulaTextures', 'help',
+    'scripts', 'commands', 'audio', 'skyCultureMaker', 'skyRelay', 'mosaicCamera', 'nebulaTextures', 'help',
     'minorBodies', 'nomenclature',
     'settingsInformation', 'settingsExtra', 'settingsTime', 'settingsPrivacy', 'settingsPlugins', 'ar'
   ].includes(panel)
@@ -28,7 +28,7 @@ export function isCliPanelName(panel: string): boolean {
 // 打开）。拆分后每个分组都会执行，兜底页只允许在这些名称之外渲染，否则每个面板
 // 底部都会再渲染一整页「配置（旧版）」。
 const PANEL_CONTENT_EXTRA_NAMES: string[] = [
-  'archaeoLines', 'calendars', 'object', 'pointerCoordinates', 'settings_quick_legacy'
+  'archaeoLines', 'calendars', 'object', 'pointerCoordinates', 'settings_quick_legacy', 'diagnosticsLog'
 ]
 
 export function isPanelContentHandled(panel: string): boolean {

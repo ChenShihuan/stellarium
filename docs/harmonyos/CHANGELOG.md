@@ -1,5 +1,20 @@
 > **身份图例**：本文件真机记录中出现的 `com.cnchensh.stellarium` 是**本机调试签名身份**（本机 DevEco 自动生成，非发布身份）；发布身份为 `com.joinother.skyinstrument`。构建脚本 `build-ohos-hap-windows.ps1 -Install` 从产物 `pack.info` 读取实际包名，仓库不写死任何签名身份（见 `docs/harmonyos/release/BUNDLE-IDENTITY-CLEANUP.md`）。
 
+## [2027-01-01] 恢复“已订阅的通知”列表；通知提醒独立成页，工具入口重组为“工具与自动化”
+
+- **背景：** `ce017eb6ac37f` 简化通知设置时移除了“已注册提醒”列表的界面与宿主回调，底层列表能力仍在。复核后确认该列表仍需要展示；同时把复杂的通知设置从「设置 → 设备与隐私」抽离为独立页面，并把旧“工具与数据”的剩余工具安置到“工具与自动化”，诊断日志只保留帮助页底部与关于页底部入口。
+- **修改文件：** 新增 `panels/panels/NotificationsPanel.ets`、`panels/notifications/{NotificationAccessCard,SubscribedNotificationsSection,NotificationPreferencesSection,NotificationTimingSection,NotificationRelatedSection}.ets`、`panels/panels/SkyRelayPanel.ets`、`panels/tools/SessionContinuitySection.ets`、`panels/diagnostics/DiagnosticsLogPanel.ets`、`common/derive/subscribedNotifications.ts`；删除被拆分的 `panels/settings/NotificationSection.ets`、`panels/tools/ToolsPanel.ets`；修改 `pages/MainWindowNativeNode.ets`、`capability/CalendarLandingController.ets`、`common/derive/{actions,labels,skycult}.ets`、`capability/I18n.ets`、`panels/panels/{SettingsPanel,HelpPanel}.ets`、`panels/help/HelpHome.ets`、`panels/settings/{AboutSection,PermissionManagementSection}.ets`、`state/NotificationStore.ets` 注释、相关测试、通知订阅/卫星/导览规格、CLI 文档与 UI 契约基线。无网络行为变更。
+- **修改内容：**
+  1. **通知提醒独立页面：** “更多 → 系统”中的旧“工具与数据”入口改为“通知提醒”，打开顶层 `notifications` 面板；顺序为系统通知许可、已订阅的通知、订阅方案/主题/应用内过境浮窗、时机与静默、关联入口（桌面小组件与过境提醒卫星名单）。系统通知权限从设置页系统权限卡片迁入通知页，权限关闭时在顶部给出开启入口；设置页原通知区替换为前往通知页的简短入口。通知卡片直达由 `settings` 首个标签改为 `notifications`，设置页打开时不再刷新通知状态。
+  2. **恢复已订阅列表：** 用 `SubscribedNotificationsSection` 恢复“已订阅的通知（N）”列表，保留来源标记（自动订阅/日历预约/小组件）、查看、取消单条、刷新、全部移除；全部移除前弹确认。列表数据继续读取 `NotificationStore`，宿主重新接回 `previewReminderLanding()`、`cancelReminder()`、`clearReminders()`，刷新仍走 `refreshStatus()`，不新增后端或排程逻辑。文案说明列表只含系统已登记的本地提醒（纯云端推送不在此列表）、取消单条不会关闭订阅主题、后续对账可能重新生成；无权限、加载中、错误与空列表状态由纯函数 `subscribedNotifications.ts` 区分。
+  3. **工具与自动化：** 菜单与页面标题“脚本与自动化”改为“工具与自动化”，保留 `automationHub` 路由；Hub 首页只保留脚本、星图文化制作器、命令控制台和新增的「星空接力」四个入口。旧“工具与数据”的截图、配置备份/恢复/分享与会话接续（导出、分享、导入并应用）收为子面板 `skyRelay`（标题「星空接力」），从 Hub 进入并返回 Hub，运行日志不在此处。旧 `tools` 路由继续接受并归一化为 `automationHub`，不误指通知页；Help 不再提供旧工具入口。
+  4. **诊断日志：** 新建可复用 `DiagnosticsLogPanel`，从 `activePanel` 内部子页打开，提供进入时自动加载、刷新、复制与日志路径；帮助首页底部入口改为“诊断日志”，关于页诊断信息底部新增“查看诊断日志”。无独立“更多”菜单入口。原 `help-open-tools` 契约有意替换为 `help-open-diagnostics`，过境名单 `settingsOpenSatPassWatchlist` 锚点随入口迁移而保留。
+  5. **测试与契约：** 更新通知控制器/集成、面板构建器、更多菜单、紧凑面板、卫星名单、设计系统与可读字号等测试到新组件路径和路由；新增 `test-ohos-subscribed-notifications.mjs` 覆盖列表空状态、来源与时间文案；重生成 UI 契约基线（41 面板 / 232 静态 id / 85 动态前缀 / 318 锚点）。
+- **验证结果：**
+  - 自动化：相关测试全部通过，包括 `test-ohos-notification-controller.mjs`、`test-ohos-notification-integration.mjs`、`test-ohos-subscribed-notifications.mjs`、`test-ohos-more-hubs.mjs`、`test-ohos-panel-builders.mjs`、`test-ohos-compact-panel-geometry.mjs`、`test-ohos-satellite-pass-watchlist.mjs`、`test-ohos-calendar-landing.mjs`、`test-ohos-settings-audio-tab.mjs`、`test-ohos-design-system-and-infotip.mjs`、`test-ohos-readable-typography.mjs` 等。全量 `node --test scripts/test-ohos-*.mjs` 1107 项：1102 通过 / 4 跳过 / 1 项失败，仅 `test-ohos-exoplanets-refresh.mjs` 的 `exoplanets.json` 字节数与 `catalog-manifest.json` 不一致（3516044 vs 3655200）；本次未修改外行星数据。
+  - 静态检查：`check-ohos-ui-contract.mjs`（41 面板 / 232 静态 id / 318 锚点）、`check-ohos-i18n.mjs`、`check-ohos-command-catalog.mjs`（542 命令）、`check-ohos-network-sources.mjs`（27 项）均通过。
+  - 构建：`scripts/build-ohos-hap-windows.ps1 -SkipEngine -SkipDeploy -SkipResources -NetworkMode online` 成功生成 debug HAP，新增/修改的 ArkTS 无错误且无新增告警；未在本轮连接真机做交互验收。
+
 ## [2026-12-31] 音频控制整体迁入设置面板独立标签页
 
 - **背景：** 完整音频控制面板原先仅能从「更多 → 脚本与自动化 → 音频控制」进入，入口较深；用户要求将整个音频控制面板迁移到设置面板中，作为单独标签页。

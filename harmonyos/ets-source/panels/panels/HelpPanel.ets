@@ -11,7 +11,7 @@ import { HelpStore } from '../../state/HelpStore'
 @Component
 export struct HelpPanel {
   @ObjectLink helpStore: HelpStore
-  onOpenTools: () => void = () => {}
+  onOpenDiagnostics: () => void = () => {}
   onOpenPanel: (panel: string, layerTab?: number) => void = () => {}
 
   build() {
@@ -19,7 +19,7 @@ export struct HelpPanel {
       if (this.helpStore.selectedTaskId.length === 0) {
         HelpHome({
           onSelectTask: (taskId: string) => { this.helpStore.selectedTaskId = taskId },
-          onOpenTools: () => { this.onOpenTools() }
+          onOpenDiagnostics: () => { this.onOpenDiagnostics() }
         })
       } else {
         HelpTaskView({

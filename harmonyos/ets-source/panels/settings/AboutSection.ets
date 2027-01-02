@@ -41,6 +41,7 @@ export struct AboutSection {
   @ObjectLink tools: ToolsStore
   @State private c: ThemeSlots = DEFAULT_SLOTS
   onOpenUrl: (url: string) => void = () => {}
+  onOpenDiagnostics: () => void = () => {}
 
   onWillApplyTheme(theme: Theme): void {
     this.c = slotsFromTheme(theme)
@@ -197,6 +198,17 @@ export struct AboutSection {
         Text(I18n.t('about_log_file') + ': ' + this.tools.aboutLogFile).fontSize(10).fontColor(this.c.sub)
           .width('100%').padding({ left: 10, right: 10 }).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
       }
+      Button(I18n.t('panel_diagnostics'), { type: ButtonType.Normal })
+        .id('about-open-diagnostics')
+        .fontSize(12)
+        .fontColor(this.c.text)
+        .backgroundColor(this.c.soft)
+        .border({ width: 1, color: this.c.border })
+        .borderRadius(UI_RADIUS_CONTROL)
+        .height(36)
+        .width('100%')
+        .margin({ top: 8 })
+        .onClick(() => { this.onOpenDiagnostics() })
 
       // 版权与许可声明
       Text('Copyright (C) 2000–2026 Stellarium Developers').fontSize(10).fontColor(this.c.sub).width('100%')

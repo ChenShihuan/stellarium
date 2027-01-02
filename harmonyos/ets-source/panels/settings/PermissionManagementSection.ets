@@ -1,5 +1,4 @@
 import { abilityAccessCtrl, bundleManager, common, Permissions, Want } from '@kit.AbilityKit'
-import { notificationManager } from '@kit.NotificationKit'
 import { Theme } from '@kit.ArkUI'
 import hilog from '@ohos.hilog'
 import { I18n } from '../../capability/I18n'
@@ -7,9 +6,8 @@ import { panelFontSize } from '../../common/ui/UiTypography'
 import { UI_RADIUS_CARD, UI_RADIUS_CONTROL } from '../../common/ui/UiTokens'
 import { InfoTipButton } from '../../common/ui/InfoTipButton'
 import { DEFAULT_SLOTS, ThemeSlots, slotsFromTheme } from '../../state/StellariumTheme'
-import { AstronomyNotificationService } from '../../qability/AstronomyNotificationService'
 import { hasCurrentPrivacyConsent } from '../../qability/PrivacyConsent'
-import { AR_FEATURE_ENABLED, ROCKET_LAUNCH_FEATURE_ENABLED } from '../../common/config/OhosFeatureFlags'
+import { AR_FEATURE_ENABLED } from '../../common/config/OhosFeatureFlags'
 
 interface PermissionRowParam {
   title: string
@@ -30,16 +28,13 @@ export struct PermissionManagementSection {
   @StorageProp('stellariumReadableUi') readableUi: boolean = false
   @Watch('onForegroundChanged')
   @StorageProp('stellariumStartupForeground') appForeground: boolean = true
-  @Prop @Watch('onExternalNotificationChanged') notificationEnabledProp: boolean = false
 
   @State private c: ThemeSlots = DEFAULT_SLOTS
   @State private preciseLocationGranted: boolean = false
   @State private approxLocationGranted: boolean = false
   @State private cameraGranted: boolean = false
-  @State private notificationGranted: boolean = false
   @State private actionBusy: boolean = false
 
-  onNotificationChanged: () => void = () => {}
   onFeedbackHint: (text: string) => void = () => {}
 
   onWillApplyTheme(theme: Theme): void {
@@ -55,7 +50,6 @@ export struct PermissionManagementSection {
   }
 
   aboutToAppear(): void {
-    this.notificationGranted = this.notificationEnabledProp
     void this.refreshAllPermissions()
   }
 
@@ -63,10 +57,6 @@ export struct PermissionManagementSection {
     if (this.appForeground) {
       void this.refreshAllPermissions()
     }
-  }
-
-  private onExternalNotificationChanged(): void {
-    this.notificationGranted = this.notificationEnabledProp
   }
 
   private checkRuntimePermission(permission: Permissions): boolean {
@@ -84,11 +74,6 @@ export struct PermissionManagementSection {
     this.preciseLocationGranted = this.checkRuntimePermission('ohos.permission.LOCATION')
     this.approxLocationGranted = this.checkRuntimePermission('ohos.permission.APPROXIMATELY_LOCATION')
     this.cameraGranted = AR_FEATURE_ENABLED ? this.checkRuntimePermission('ohos.permission.CAMERA') : false
-    try {
-      this.notificationGranted = await AstronomyNotificationService.isEnabled()
-    } catch (_) {
-      this.notificationGranted = this.notificationEnabledProp
-    }
   }
 
   private hostContext(): common.UIAbilityContext | undefined {
@@ -129,33 +114,6 @@ export struct PermissionManagementSection {
     } finally {
       this.actionBusy = false
       await this.refreshAllPermissions()
-    }
-  }
-
-  private async manageNotificationPermission(): Promise<void> {
-    if (this.actionBusy) return
-    if (!hasCurrentPrivacyConsent()) {
-      this.onFeedbackHint(this.tr('请先同意当前隐私协议。', 'Please accept the current privacy policy first.'))
-      return
-    }
-    const context = this.hostContext()
-    if (context === undefined) return
-    this.actionBusy = true
-    try {
-      if (!this.notificationGranted) {
-        await AstronomyNotificationService.requestAuthorization(context)
-      } else if (typeof notificationManager.openNotificationSettings === 'function') {
-        await notificationManager.openNotificationSettings(context)
-      } else {
-        this.openSystemAppPermissions()
-      }
-    } catch (error) {
-      hilog.warn(0x0000, 'StellariumArkUI', '[perm-mgr] notification settings failed: %{public}s', String(error))
-      this.openSystemAppPermissions()
-    } finally {
-      this.actionBusy = false
-      await this.refreshAllPermissions()
-      this.onNotificationChanged()
     }
   }
 
@@ -243,8 +201,8 @@ export struct PermissionManagementSection {
           .fontColor(this.c.text)
         InfoTipButton({
           title: this.tr('权限使用说明', 'How Permissions Are Used'),
-          tip: this.tr('此处集中展示并管理本应用可由您开关的系统敏感权限（位置、相机、通知），点击即可在应用内半模态修改或撤回。网络访问、触觉振动与系统代理提醒属于基础运行权限，不读取设备序列号，也不用于广告画像。',
-            'Review and adjust sensitive permissions (Location, Camera, Notifications) right inside the app via native system sheets. Network, vibration and agent reminder permissions are basic runtime capabilities and never collect device serial numbers or build ad profiles.'),
+          tip: this.tr('此处集中展示并管理本应用可由您开关的系统敏感权限（位置、相机），点击即可在应用内半模态修改或撤回。通知权限与通知提醒设置已移至独立的「通知提醒」页面。网络访问、触觉振动与系统代理提醒等基础运行权限不读取设备序列号，也不用于广告画像。',
+            'Review and adjust sensitive permissions (Location, Camera) right inside the app via native system sheets. Notification permission and alert settings now live on the separate Notifications page. Basic runtime capabilities such as network, vibration and agent reminders never collect device serial numbers or build ad profiles.'),
           iconSize: 13
         })
         Blank()
@@ -286,19 +244,6 @@ export struct PermissionManagementSection {
         })
       }
 
-      this.permissionRow({
-        title: this.tr('系统通知', 'Notifications'),
-        subtitle: ROCKET_LAUNCH_FEATURE_ENABLED
-          ? this.tr('接收已订阅的天象、空间站与火箭推送', 'Receive subscribed sky, station & rocket alerts')
-          : this.tr('接收已订阅的天象与空间站推送', 'Receive subscribed sky & station alerts'),
-        statusText: this.notificationGranted ? this.tr('已开启', 'On') : this.tr('未开启', 'Off'),
-        granted: this.notificationGranted,
-        actionLabel: this.notificationGranted ? this.tr('管理', 'Manage') : this.tr('去开启', 'Enable'),
-        busy: this.actionBusy,
-        onAction: () => {
-          void this.manageNotificationPermission()
-        }
-      })
     }
       .width('100%')
       .padding(10)

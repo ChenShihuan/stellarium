@@ -16,7 +16,6 @@ import { EphemerisStore } from '../../state/EphemerisStore'
 import { PluginStore } from '../../state/PluginStore'
 import { NavigationSettingsStore } from '../../state/NavigationSettingsStore'
 import { ViewSettingsStore } from '../../state/ViewSettingsStore'
-import { NotificationStore } from '../../state/NotificationStore'
 import { ToolsStore } from '../../state/ToolsStore'
 import { AudioStore } from '../../state/AudioStore'
 import { AudioSettingsTab } from '../settings/AudioSettingsTab'
@@ -24,9 +23,7 @@ import { EphemerisToggleRow, InformationModeButton, InformationSwitchRow, Naviga
 import { SettingsChoiceButton } from '../../common/ui/SettingsChoiceButton'
 import { LanguageRow, DeviceSection } from '../settings/DeviceAndLanguageRows'
 import { AboutSection } from '../settings/AboutSection'
-import { NotificationSection } from '../settings/NotificationSection'
 import { PermissionManagementSection } from '../settings/PermissionManagementSection'
-import { NotificationTopicId, SubscriptionPresetId } from '../../qability/AstronomyNotificationTiming'
 import { HapticSection } from '../settings/HapticSection'
 import { KeyboardShortcutSection } from '../settings/KeyboardShortcutSection'
 import { KeyboardShortcutStore } from '../../state/KeyboardShortcutStore'
@@ -77,7 +74,6 @@ export struct SettingsPanel {
   @ObjectLink pluginStore: PluginStore
   @ObjectLink navigationStore: NavigationSettingsStore
   @ObjectLink viewSettingsStore: ViewSettingsStore
-  @ObjectLink notificationStore: NotificationStore
   @ObjectLink keyboardShortcutStore: KeyboardShortcutStore
   @ObjectLink audioStore: AudioStore
   // 无线控制（内网设备用浏览器/脚本/API 操作星图，含密钥鉴权与 CORS）
@@ -140,8 +136,8 @@ export struct SettingsPanel {
   setInformationField: (key: string, enabled: boolean) => void = () => {}
   toggleGyroscope: (enabled: boolean) => void = () => {}
   confirmPrivacyRevocation: () => void = () => {}
-  requestNotificationAccess: () => void = () => {}
-  openAstronomyCalendar: () => void = () => {}
+  openNotifications: () => void = () => {}
+  openDiagnostics: () => void = () => {}
   @Prop hapticEnabled: boolean = false
   @Prop hapticAvailable: boolean = false
   @Prop hapticFailed: boolean = false
@@ -153,38 +149,6 @@ export struct SettingsPanel {
   setHapticIntensity: (value: number, commit: boolean) => void = () => {}
   openSystemHapticSettings: () => void = () => {}
   previewHaptic: () => void = () => {}
-  scheduleNextSolarTermReminder: () => void = () => {}
-  scheduleNextMoonPhaseReminder: () => void = () => {}
-  scheduleNextMeteorReminder: () => void = () => {}
-  scheduleCountdownReminder: (minutes: number) => void = () => {}
-  scheduleCalendarReminder: (timestamp: number) => void = () => {}
-  scheduleDailyAlarmReminder: (hour: number, minute: number) => void = () => {}
-  toggleAstronomyEvents: (enabled: boolean) => void = () => {}
-  toggleSatellitePass: (enabled: boolean) => void = () => {}
-  toggleDigest: (enabled: boolean) => void = () => {}
-  toggleNotificationTopic: (topic: NotificationTopicId, enabled: boolean) => void = () => {}
-  toggleInAppSatellitePassAlert: (enabled: boolean) => void = () => {}
-  openSatellitePassWatchlist: () => void = () => {}
-  toggleNotificationHighlightOnly: (enabled: boolean) => void = () => {}
-  applyNotificationPreset: (presetId: SubscriptionPresetId) => void = () => {}
-  setNotificationTimingMode: (mode: string) => void = () => {}
-  setNotificationRegionId: (regionId: string) => void = () => {}
-  setPassLeadMinutes: (minutes: number) => void = () => {}
-  openWidgetStudio: () => void = () => {}
-  @Prop followLocationName: string = ''
-  toggleNotificationDnd: (enabled: boolean) => void = () => {}
-  toggleNotificationDndSatelliteOnly: (enabled: boolean) => void = () => {}
-  setNotificationDndStart: (minutes: number) => void = () => {}
-  setNotificationDndEnd: (minutes: number) => void = () => {}
-  changePassLead: (delta: number) => void = () => {}
-  fetchPushToken: () => void = () => {}
-  @Prop pushTokenText: string
-  @Prop liveViewActiveTitle: string = ''
-  @Prop liveViewStatusText: string = ''
-  startSatLiveView: () => void = () => {}
-  startDarkAdaptLiveView: () => void = () => {}
-  stopLiveView: () => void = () => {}
-  previewSatPassCard: () => void = () => {}
   keyboardShortcutQueryChange: (value: string) => void = () => {}
   keyboardShortcutSelectChange: (item: KeyboardShortcutItem) => void = () => {}
   keyboardShortcutPrimaryChange: (value: string) => void = () => {}
@@ -198,7 +162,6 @@ export struct SettingsPanel {
   moveToSelectedObject: () => void = () => {}
   onOpenLayersSky: () => void = () => {}
   openExternalUrl: (url: string) => void = () => {}
-  refreshNotificationStatus: () => void = () => {}
   flashPermissionHint: (text: string) => void = () => {}
 
   aboutToAppear(): void {
@@ -291,79 +254,37 @@ export struct SettingsPanel {
               onPreview: () => this.previewHaptic()
             })
             Row().width('100%').height(0.5).backgroundColor(this.c.border).margin({ top: 5, bottom: 8 })
-            Text(I18n.t('settings_section_notifications'))
-              .fontSize(11).fontColor(this.c.sub).width('100%')
-              .margin({ top: 2, bottom: 6 }).padding({ left: 2 })
-            NotificationSection({
-              notificationEnabled: this.notificationStore.astronomyNotificationEnabled,
-              notificationBusy: this.notificationStore.astronomyNotificationBusy,
-              statusText: this.notificationStore.astronomyNotificationStatus,
-              preferencesBusy: this.notificationStore.notificationPreferencesBusy,
-              preferencesError: this.notificationStore.notificationPreferencesError,
-              astronomySubscriptionStatus: this.notificationStore.astronomySubscriptionStatus,
-              satelliteSubscriptionStatus: this.notificationStore.satelliteSubscriptionStatus,
-              cloudPushStatus: this.notificationStore.cloudPushStatus,
-              onOpenCalendar: () => this.openAstronomyCalendar(),
-              onRequestAccess: () => { this.requestNotificationAccess() },
-              onScheduleNextSolarTerm: () => { this.scheduleNextSolarTermReminder() },
-              onScheduleNextMoonPhase: () => { this.scheduleNextMoonPhaseReminder() },
-              onScheduleNextMeteor: () => { this.scheduleNextMeteorReminder() },
-              onScheduleCountdown: (minutes: number) => { this.scheduleCountdownReminder(minutes) },
-              onScheduleCalendarAt: (timestamp: number) => { this.scheduleCalendarReminder(timestamp) },
-              onScheduleAlarm: (hour: number, minute: number) => { this.scheduleDailyAlarmReminder(hour, minute) },
-              astronomyEventsEnabled: this.notificationStore.astronomyEventsEnabled,
-              satellitePassEnabled: this.notificationStore.satellitePassEnabled,
-              digestEnabled: this.notificationStore.digestEnabled,
-              topicMeteor: this.notificationStore.topicMeteor,
-              topicPlanet: this.notificationStore.topicPlanet,
-              topicMoon: this.notificationStore.topicMoon,
-              topicSolarTerm: this.notificationStore.topicSolarTerm,
-              topicRocket: this.notificationStore.topicRocket,
-              topicTransient: this.notificationStore.topicTransient,
-              inAppSatellitePassAlertEnabled: this.notificationStore.inAppSatellitePassAlertEnabled,
-              satellitePassCustomCount: this.notificationStore.satellitePassCustom.length,
-              subscriptionHighlightOnly: this.notificationStore.subscriptionHighlightOnly,
-              timingMode: this.notificationStore.timingMode,
-              regionId: this.notificationStore.regionId,
-              followLocationName: this.followLocationName,
-              dndEnabled: this.notificationStore.dndEnabled,
-              dndSatelliteOnly: this.notificationStore.dndSatelliteOnly,
-              dndStartMinutes: this.notificationStore.dndStartMinutes,
-              dndEndMinutes: this.notificationStore.dndEndMinutes,
-              passLeadMinutes: this.notificationStore.passLeadMinutes,
-              onToggleAstronomyEvents: (v: boolean) => { this.toggleAstronomyEvents(v) },
-              onToggleSatellitePass: (v: boolean) => { this.toggleSatellitePass(v) },
-              onToggleDigest: (v: boolean) => { this.toggleDigest(v) },
-              onToggleTopic: (topic: NotificationTopicId, v: boolean) => { this.toggleNotificationTopic(topic, v) },
-              onToggleInAppSatellitePassAlert: (v: boolean) => { this.toggleInAppSatellitePassAlert(v) },
-              onOpenSatellitePassWatchlist: () => { this.openSatellitePassWatchlist() },
-              onToggleHighlightOnly: (v: boolean) => { this.toggleNotificationHighlightOnly(v) },
-              onApplyPreset: (presetId: SubscriptionPresetId) => { this.applyNotificationPreset(presetId) },
-              onTimingModeChange: (mode: string) => { this.setNotificationTimingMode(mode) },
-              onRegionChange: (regionId: string) => { this.setNotificationRegionId(regionId) },
-              onSetLeadMinutes: (minutes: number) => { this.setPassLeadMinutes(minutes) },
-              onOpenWidgetStudio: () => { this.openWidgetStudio() },
-              onToggleDnd: (v: boolean) => { this.toggleNotificationDnd(v) },
-              onToggleDndSatelliteOnly: (v: boolean) => { this.toggleNotificationDndSatelliteOnly(v) },
-              onDndStartChange: (m: number) => { this.setNotificationDndStart(m) },
-              onDndEndChange: (m: number) => { this.setNotificationDndEnd(m) },
-              onLeadChange: (d: number) => { this.changePassLead(d) },
-              pushTokenText: this.pushTokenText,
-              liveViewActiveTitle: this.liveViewActiveTitle,
-              liveViewStatusText: this.liveViewStatusText,
-              onFetchPushToken: () => { this.fetchPushToken() },
-              onStartSatLiveView: () => { this.startSatLiveView() },
-              onStartDarkAdaptLiveView: () => { this.startDarkAdaptLiveView() },
-              onStopLiveView: () => { this.stopLiveView() },
-              onPreviewSatPassCard: () => { this.previewSatPassCard() }
-            })
+            Column({ space: 2 }) {
+              Row() {
+                Row({ space: 2 }) {
+                  Text(I18n.getLanguage().startsWith('zh') ? '通知提醒' : 'Notifications')
+                    .fontSize(13).fontColor(this.c.text).fontWeight(FontWeight.Medium)
+                  InfoTipButton({
+                    title: I18n.getLanguage().startsWith('zh') ? '通知提醒' : 'Notifications',
+                    tip: I18n.getLanguage().startsWith('zh')
+                      ? '订阅方案、提醒时机、静默时段与已订阅的通知已移至独立页面。'
+                      : 'Subscription presets, timing, quiet hours and subscribed notifications now live on a dedicated page.'
+                  })
+                }.layoutWeight(1).alignItems(VerticalAlign.Center)
+                Text(I18n.getLanguage().startsWith('zh') ? '打开 ›' : 'Open ›')
+                  .fontSize(11).fontColor(this.c.accent)
+              }.width('100%').alignItems(VerticalAlign.Center)
+              Text(I18n.getLanguage().startsWith('zh') ? '管理订阅主题和系统已登记的提醒' : 'Manage subscription topics and alerts scheduled with the system')
+                .fontSize(10).fontColor(this.c.sub).width('100%')
+            }
+              .width('100%')
+              .padding({ left: 12, right: 10, top: 9, bottom: 9 })
+              .backgroundColor(this.c.soft)
+              .border({ width: 1, color: this.c.border })
+              .borderRadius(UI_RADIUS_CARD)
+              .id('settings-open-notifications')
+              .clickEffect({ level: ClickEffectLevel.LIGHT })
+              .onClick(() => { this.openNotifications() })
             Row().width('100%').height(0.5).backgroundColor(this.c.border).margin({ top: 5, bottom: 8 })
             Text(I18n.t('settings_section_privacy'))
               .fontSize(11).fontColor(this.c.sub).width('100%')
               .margin({ top: 2, bottom: 6 }).padding({ left: 2 })
             PermissionManagementSection({
-              notificationEnabledProp: this.notificationStore.astronomyNotificationEnabled,
-              onNotificationChanged: () => { this.refreshNotificationStatus() },
               onFeedbackHint: (text: string) => { this.flashPermissionHint(text) }
             })
             Button(I18n.t('privacy_revoke'))
@@ -856,7 +777,8 @@ export struct SettingsPanel {
           } else if (this.configTab === 8) {
             AboutSection({
               tools: this.toolsStore,
-              onOpenUrl: (url: string) => { this.openExternalUrl(url) }
+              onOpenUrl: (url: string) => { this.openExternalUrl(url) },
+              onOpenDiagnostics: () => { this.openDiagnostics() }
             })
           } else if (this.configTab === 9) {
             AudioSettingsTab({

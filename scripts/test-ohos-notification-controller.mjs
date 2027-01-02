@@ -625,17 +625,34 @@ test('list refresh failure cannot replace a completed scheduling outcome', async
   }
 });
 
-test('notification UI exposes categories, quiet-hours scope and standalone watchlist entry without registered reminder list or dead digest/custom controls', () => {
-  const section = read('panels/settings/NotificationSection.ets');
-  const ui = section.slice(section.indexOf('  build() {'));
+test('standalone notification page restores the subscribed list and keeps category, quiet-hours and watchlist controls', () => {
+  const page = read('panels/panels/NotificationsPanel.ets');
+  for (const part of ['NotificationAccessCard', 'SubscribedNotificationsSection', 'NotificationPreferencesSection',
+    'NotificationTimingSection', 'NotificationRelatedSection']) assert.ok(page.includes(part), part);
+  assert.match(page, /onRefreshReminders\(\)/);
+  const prefs = read('panels/notifications/NotificationPreferencesSection.ets');
   for (const topic of ['meteor', 'planet', 'moon', 'solar_term', 'satellite']) {
-    assert.match(ui, new RegExp(`onToggleTopic\\('${topic}', v\\)`));
+    assert.match(prefs, new RegExp(`onToggleTopic\\('${topic}', v\\)`));
   }
-  assert.match(ui, /onToggleDndSatelliteOnly\(enabled\)/);
-  assert.match(ui, /settingsOpenSatPassWatchlist/);
-  assert.match(ui, /onOpenSatellitePassWatchlist\(\)/);
-  assert.doesNotMatch(ui, /chooseDateTime|onToggleDigest|onScheduleCountdown/);
-  assert.doesNotMatch(section, /已注册提醒|onRefreshReminders|onPreviewReminder|onCancelReminder|onClearReminders|reminderListError/);
+  assert.doesNotMatch(prefs, /chooseDateTime|onToggleDigest|onScheduleCountdown/);
+  const timing = read('panels/notifications/NotificationTimingSection.ets');
+  assert.match(timing, /onToggleDndSatelliteOnly\(enabled\)/);
+  const related = read('panels/notifications/NotificationRelatedSection.ets');
+  assert.match(related, /settingsOpenSatPassWatchlist/);
+  assert.match(related, /onOpenSatellitePassWatchlist/);
+  const list = read('panels/notifications/SubscribedNotificationsSection.ets');
+  for (const handler of ['onRefreshReminders', 'onPreviewReminder', 'onCancelReminder', 'onClearReminders']) {
+    assert.ok(page.includes(handler), handler);
+  }
+  for (const hook of [/onRefresh\(\)/, /onPreview\(item\)/, /onCancel\(item\.reminderId\)/, /onClearAll\(\)/]) {
+    assert.match(list, hook);
+  }
+  assert.match(list, /已订阅的通知/);
+  assert.match(list, /不会关闭订阅主题/);
+  const host = read('pages/MainWindowNativeNode.ets');
+  assert.match(host, /onPreviewReminder: \(item: AstronomyReminderItem\) => \{ this\.previewReminderLanding\(item\) \}/);
+  assert.match(host, /onCancelReminder: \(id: number\) => \{ this\.notificationCtl\(\)\.cancelReminder\(id\) \}/);
+  assert.match(host, /onClearReminders: \(\) => \{ this\.notificationCtl\(\)\.clearReminders\(\) \}/);
 });
 
 test('legacy shortcuts only open calendar and never read simulation-year snapshots', () => {
@@ -654,7 +671,7 @@ test('Chinese, English and other-language fallback cover UI text and reactive st
   assert.equal(notificationText('选择日期与时间', 'en'), 'Choose date and time');
   assert.equal(notificationText('静默时段', 'fr'), 'Quiet hours');
   assert.equal(notificationText('Notifications enabled', 'zh_CN'), '通知已开启');
-  for (const file of ['panels/settings/NotificationSection.ets', 'capability/NotificationController.ets']) {
+  for (const file of ['panels/notifications/NotificationPreferencesSection.ets', 'panels/notifications/NotificationTimingSection.ets', 'capability/NotificationController.ets']) {
     for (const match of read(file).matchAll(/(?:this\.t|notificationText)\('([^']*[\u4e00-\u9fff][^']*)'\)/g)) {
       assert.doesNotMatch(notificationText(match[1], 'en'), /[\u4e00-\u9fff]/, match[1]);
     }

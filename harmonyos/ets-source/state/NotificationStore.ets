@@ -1,7 +1,7 @@
 import { AstronomyReminderItem } from '../qability/AstronomyReminderService'
 import { SatellitePassWatchlistCandidate, SatellitePassWatchlistEntry } from '../common/derive/satellitePassWatchlist'
 
-// 通知授权、订阅偏好与提醒列表 UI 状态（设置页 NotificationSection 及日历/小组件共用）。
+// 通知授权、订阅偏好与提醒列表 UI 状态（通知提醒页及日历/小组件共用）。
 @Observed
 export class NotificationStore {
   astronomyNotificationEnabled: boolean = false

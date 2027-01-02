@@ -56,6 +56,12 @@ test('calendar and astronomy calculations are first-level More entries and world
   assert.ok(more.findIndex((item) => item.panel === 'calendar') < more.findIndex((item) => item.panel === 'astro'));
   assert.ok(more.findIndex((item) => item.panel === 'astro') < more.findIndex((item) => item.panel === 'dataHub'));
   assert.ok(more.findIndex((item) => item.panel === 'dataHub') < more.findIndex((item) => item.panel === 'automationHub'));
+  assert.equal(automation.label, 'more_automation');
+  const notifications = more.find((item) => item.panel === 'notifications');
+  assert.equal(notifications?.label, 'panel_notifications');
+  assert.equal(notifications?.section, 'more_section_system');
+  assert.ok(more.indexOf(notifications) > more.findIndex((item) => item.panel === 'settings'));
+  assert.ok(!more.some((item) => item.panel === 'tools'));
   assert.ok(!more.some((item) => item.panel === 'widgets' && item.section === 'more_section_astronomy_extensions'));
   const withWidgets = actionApi(true, true).moreActions();
   assert.ok(withWidgets.some((item) => item.panel === 'widgets' && item.section === 'more_section_system'));
@@ -80,4 +86,39 @@ test('routes, titles and panel dispatch remove the astronomy hub level', () => {
   assert.match(i18n, /'more_sky_data_desc': \{ 'en': 'Star catalogs, minor bodies, satellites, meteor showers, scenes and world calendars', 'zh_CN': '星表、小天体、卫星、流星雨、地景与世界历法'/);
   assert.ok(actions.includes("export function moreActions"));
   assert.ok(actions.includes("export function skyDataHubActions"));
+});
+
+test('legacy tools links stay on the tools hub while diagnostic log is opened only from Help and About', () => {
+  const more = actionApi(true).moreActions();
+  assert.ok(!more.some((item) => item.panel === 'tools'));
+  assert.ok(!more.some((item) => item.panel === 'diagnosticsLog'));
+  assert.match(host, /if \(panel === 'tools'\) panel = 'automationHub'/);
+  assert.match(actions, /if \(panel === 'tools'\) return 'more'/);
+  assert.match(host, /onOpenDiagnostics: \(\) => \{ this\.openSubPanel\('diagnosticsLog'\) \}/);
+  assert.match(host, /else if \(this\.activePanel === 'diagnosticsLog'\)/);
+  assert.match(labels, /activePanel === 'notifications'/);
+  assert.match(labels, /activePanel === 'diagnosticsLog'/);
+  assert.match(labels, /I18n\.t\('panel_diagnostics'\)/);
+  const helpHome = read('harmonyos/ets-source/panels/help/HelpHome.ets');
+  const about = read('harmonyos/ets-source/panels/settings/AboutSection.ets');
+  assert.match(helpHome, /onOpenDiagnostics\(\)/);
+  assert.match(about, /onOpenDiagnostics\(\)/);
+  assert.match(host, /SkyRelayPanel\(\{/);
+  assert.match(host, /onSessionExport: \(\) => \{ this\.sessionToolStore\.sessionExport\(\) \}/);
+  assert.match(host, /HubActionList\(\{[^}]*actions: automationHubActions\(\)/);
+  const relay = read('harmonyos/ets-source/panels/panels/SkyRelayPanel.ets');
+  assert.match(relay, /onScreenshot/);
+  assert.match(relay, /tools_config_backup/);
+  assert.match(relay, /SessionContinuitySection/);
+  assert.doesNotMatch(relay, /loadLog|logVisible|onLoadLog/);
+  assert.doesNotMatch(host, /ToolsAutomationPanel|ToolsUtilitiesSection/);
+});
+
+test('Sky Relay is a child action of Tools & Automation rather than an inline hub section', () => {
+  assert.match(actions, /icon: 'forward', label: I18n\.t\('panel_sky_relay'\), panel: 'skyRelay'/);
+  assert.match(actions, /automationHubActions\(\)\.some\(\(item: ShellAction\) => item\.panel === panel\)\) return 'automationHub'/);
+  assert.match(skycult, /'skyRelay'/);
+  assert.match(labels, /activePanel === 'skyRelay'[\s\S]{0,80}panel_sky_relay/);
+  assert.match(i18n, /'panel_sky_relay': \{ 'en': 'Sky Relay', 'zh_CN': '星空接力'/);
+  assert.match(host, /else if \(this\.activePanel === 'skyRelay'\)/);
 });

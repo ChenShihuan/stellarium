@@ -312,7 +312,8 @@ export function pluginHostName(panel: string): string {
   if (panel === 'astro') return I18n.t('i0274')
   if (panel === 'layers') return I18n.t('i0100')
   if (panel === 'catalogs') return I18n.t('p_catalogs')
-  if (panel === 'tools') return I18n.t('panel_tools_data')
+  if (panel === 'tools') return I18n.t('more_automation')
+  if (panel === 'notifications') return I18n.t('panel_notifications')
   if (panel === 'commands') return I18n.t('panel_commands')
   if (panel === 'oculars') return I18n.t('panel_oculars')
   if (panel === 'mosaicCamera') return I18n.t('p_mosaic_camera')
@@ -525,6 +526,9 @@ export function panelTitleFor(activePanel: string, configTab: number, isExpanded
   if (activePanel === 'automationHub') {
     return I18n.t('more_automation')
   }
+  if (activePanel === 'skyRelay') {
+    return I18n.t('panel_sky_relay')
+  }
   if (activePanel === 'search') {
     return isExpandedLayout ? '探索' : I18n.t('i0021')
   }
@@ -627,8 +631,11 @@ export function panelTitleFor(activePanel: string, configTab: number, isExpanded
   if (activePanel === 'telescope') {
     return I18n.t('panel_telescope_control')
   }
-  if (activePanel === 'tools') {
-    return I18n.t('panel_tools_data')
+  if (activePanel === 'notifications') {
+    return I18n.t('panel_notifications')
+  }
+  if (activePanel === 'diagnosticsLog') {
+    return I18n.t('panel_diagnostics')
   }
   return I18n.t('i0101')
 }

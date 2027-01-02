@@ -167,7 +167,6 @@ import { MapSceneWorkerPort } from '../bridge/ohos/MapSceneWorkerPort'
 import { AstronomyQuietHours } from '../qability/AstronomyNotificationPolicy'
 import { AstronomySubscriptionFeedLoader, SubscriptionNativeResponse, SubscriptionObserver, SubscriptionStarlinkTrainPass, decodeSubscriptionNativeResponse } from '../capability/AstronomySubscriptionFeed'
 import { SATELLITE_PASS_WATCHLIST_MAX_CUSTOM, SatellitePassWatchlistEntry, filterWatchlistAlertEvents, watchlistSatelliteIds } from '../common/derive/satellitePassWatchlist'
-import { PushTokenFetcher, PushTokenResult } from '../capability/PushTokenFetcher'
 import { CloudPushSubscriptionService } from '../capability/CloudPushSubscriptionService'
 import {
   LiveViewController,
@@ -350,7 +349,9 @@ import { ObjectInspectorMediaPreviewOverlay } from '../panels/overlay/ObjectInsp
 import { SkyCultureArtPreviewOverlay } from '../panels/overlay/SkyCultureArtPreviewOverlay'
 import { ObjectInspectorModelOverlay } from '../panels/overlay/ObjectInspectorModelOverlay'
 import { ToolsStore } from '../state/ToolsStore'
-import { ToolsPanel } from '../panels/tools/ToolsPanel'
+import { SkyRelayPanel } from '../panels/panels/SkyRelayPanel'
+import { NotificationsPanel } from '../panels/panels/NotificationsPanel'
+import { DiagnosticsLogPanel } from '../panels/diagnostics/DiagnosticsLogPanel'
 import { RecordingControlBar } from '../panels/tools/RecordingControlBar'
 import { RecordingFocusShell } from '../panels/tools/RecordingFocusShell'
 import { SessionToolStore } from '../state/SessionToolStore'
@@ -6817,6 +6818,8 @@ export struct WindowNativeNode {
     }
     // “应用配置”由“设置”；保留旧面板名兼容历史命令和书签。
     if (panel === 'config') panel = 'settings'
+    // 旧“工具与数据”的剩余工具已并入“工具与自动化”；通知页使用独立名称。
+    if (panel === 'tools') panel = 'automationHub'
     // 天体详情是跨设备的独立浮动卡片，不再打开第二个“对象”面板。
     if (panel === 'object') {
       this.toggleObjectInspector()
@@ -7062,6 +7065,9 @@ export struct WindowNativeNode {
         this.pluginFeatureCtl().ensurePluginLoaded('EquationOfTime', () => { this.equationOfTimeStore.loadEquationOfTime() })
         this.timeCtl().startPanelTimers()
       }
+      if (panel === 'notifications') {
+        void this.notificationCtl().refreshStatus()
+      }
       if (panel === 'calendar' && !this.calendarStore.loading) {
         this.refreshState()
         void this.notificationCtl().refreshStatus()
@@ -7094,7 +7100,6 @@ export struct WindowNativeNode {
         this.refreshState()
         this.starCatalogCtl().loadCatalogHealth()
         this.settingsCtl().loadConfigurationSettings()
-        if (this.configTab === -1) void this.notificationCtl().refreshStatus()
         if (this.configTab === 6) this.pluginStore.loadPluginList()
       } else if (panel === 'place') {
         this.refreshState()
@@ -14495,7 +14500,6 @@ export struct WindowNativeNode {
         ephemerisStore: this.ephemerisStore,
         navigationStore: this.navigationStore,
         viewSettingsStore: this.viewSettingsStore,
-        notificationStore: this.notificationStore,
         keyboardShortcutStore: this.keyboardShortcutStore,
         audioStore: this.audioStore,
         toolsStore: this.tools,
@@ -14565,8 +14569,8 @@ export struct WindowNativeNode {
         setInformationField: (key: string, enabled: boolean) => { this.infoWindowStore.setInformationField(key, enabled) },
         toggleGyroscope: (enabled: boolean) => { this.gyroCtl().toggleGyroscope(enabled) },
         confirmPrivacyRevocation: () => { this.confirmPrivacyRevocation() },
-        requestNotificationAccess: () => { this.notificationCtl().requestAccess() },
-        openAstronomyCalendar: () => this.openSubPanel('calendar'),
+        openNotifications: () => { this.openSubPanel('notifications') },
+        openDiagnostics: () => { this.openSubPanel('diagnosticsLog') },
         hapticEnabled: this.hapticEnabled,
         hapticAvailable: this.hapticAvailable,
         hapticFailed: this.hapticFailed,
@@ -14578,55 +14582,6 @@ export struct WindowNativeNode {
         setHapticIntensity: (value: number, commit: boolean) => { void this.changeHapticIntensity(value, commit) },
         openSystemHapticSettings: () => { this.openSystemHapticSettings() },
         previewHaptic: () => { this.previewHaptic() },
-        scheduleNextSolarTermReminder: () => { this.notificationCtl().scheduleNextSolarTerm() },
-        scheduleNextMoonPhaseReminder: () => { this.notificationCtl().scheduleNextMoonPhase() },
-        scheduleNextMeteorReminder: () => { this.notificationCtl().scheduleNextMeteorShower() },
-        scheduleCountdownReminder: (minutes: number) => { this.notificationCtl().scheduleCountdown(minutes) },
-        scheduleCalendarReminder: (timestamp: number) => { this.notificationCtl().scheduleAtDateTime(timestamp) },
-        scheduleDailyAlarmReminder: (hour: number, minute: number) => { this.notificationCtl().scheduleDailyAlarm(hour, minute) },
-        pushTokenText: this.pushTokenText,
-        liveViewActiveTitle: this.liveViewActiveTitle,
-        liveViewStatusText: this.liveViewStatusText,
-        fetchPushToken: () => {
-          PushTokenFetcher.getToken().then((r: PushTokenResult) => {
-            this.pushTokenText = r.ok ? (r.token ?? '') : ('失败 ' + (r.code ?? 0) + ' ' + (r.error ?? ''))
-          })
-        },
-        startSatLiveView: () => { this.startBestSatelliteLiveView() },
-        startDarkAdaptLiveView: () => { this.startDarkAdaptLiveView() },
-        stopLiveView: () => { this.stopActiveLiveView() },
-        previewSatPassCard: () => { this.previewSatellitePassAlertCard() },
-        toggleAstronomyEvents: (v: boolean) => { void this.changeSubscriptionFromUi('astronomy', v) },
-        toggleSatellitePass: (v: boolean) => { void this.changeSubscriptionFromUi('satellite', v) },
-        toggleDigest: (v: boolean) => { this.notificationStore.digestEnabled = v },
-        toggleNotificationTopic: (topic: NotificationTopicId, v: boolean) => { this.notificationCtl().setTopicEnabled(topic, v) },
-        toggleInAppSatellitePassAlert: (v: boolean) => {
-          this.notificationCtl().setInAppSatellitePassAlertEnabled(v)
-          this.refreshUpcomingSatellitePassPrompt()
-        },
-        openSatellitePassWatchlist: () => {
-          this.satellitePassWatchlistCtl().setSearchQuery('')
-          this.satelliteStore.satPanelSection = 'watchlist'
-          this.openSubPanel('satellites')
-          this.resetActivePanelScroll()
-          this.publishSatellitePanelState()
-        },
-        toggleNotificationHighlightOnly: (v: boolean) => { this.notificationCtl().setSubscriptionHighlightOnly(v) },
-        applyNotificationPreset: (presetId: SubscriptionPresetId) => { this.notificationCtl().applySubscriptionPreset(presetId) },
-        setNotificationTimingMode: (mode: string) => { this.notificationCtl().setTimingMode(mode) },
-        setNotificationRegionId: (regionId: string) => { this.notificationCtl().setRegionId(regionId) },
-        setPassLeadMinutes: (minutes: number) => { this.notificationCtl().setPassLeadMinutes(minutes) },
-        openWidgetStudio: () => { this.openSubPanel('widgets') },
-        followLocationName: this.locationPickerStore.locationPickerName,
-        toggleNotificationDnd: (v: boolean) => { this.notificationStore.dndEnabled = v; this.notificationCtl().persistPreferences() },
-        toggleNotificationDndSatelliteOnly: (v: boolean) => { this.notificationCtl().setDndSatelliteOnly(v) },
-        setNotificationDndStart: (m: number) => { this.notificationStore.dndStartMinutes = m; this.notificationCtl().persistPreferences() },
-        setNotificationDndEnd: (m: number) => { this.notificationStore.dndEndMinutes = m; this.notificationCtl().persistPreferences() },
-        changePassLead: (d: number) => {
-          const next = this.notificationStore.passLeadMinutes + d
-          this.notificationStore.passLeadMinutes = Math.min(60, Math.max(0, next))
-          this.notificationCtl().persistPreferences()
-        },
         keyboardShortcutQueryChange: (value: string) => { this.keyboardShortcutStore.keyboardShortcutQuery = value; this.keyboardShortcutCtl().load() },
         keyboardShortcutSelectChange: (item: KeyboardShortcutItem) => { this.keyboardShortcutCtl().select(item) },
         keyboardShortcutPrimaryChange: (value: string) => { this.keyboardShortcutStore.keyboardShortcutPrimary = value },
@@ -14640,7 +14595,6 @@ export struct WindowNativeNode {
         moveToSelectedObject: () => { this.moveToSelectedObject() },
         onOpenLayersSky: () => { this.viewTab = 0; this.openSubPanel('layers') },
         openExternalUrl: (url: string) => { this.openExternalUrl(url) },
-        refreshNotificationStatus: () => { void this.notificationCtl().refreshStatus() },
         flashPermissionHint: (text: string) => { this.flashHint(text) }
       })
     }
@@ -15060,7 +15014,7 @@ export struct WindowNativeNode {
         } else if (this.activePanel === 'help') {
       HelpPanel({
         helpStore: this.helpStore,
-        onOpenTools: () => { this.openSubPanel('tools') },
+        onOpenDiagnostics: () => { this.openSubPanel('diagnosticsLog') },
         onOpenPanel: (panel: string, layerTab?: number) => {
           if (panel === 'layers' && layerTab !== undefined) {
             this.viewTab = layerTab
@@ -15446,8 +15400,8 @@ export struct WindowNativeNode {
         onReadPosition: (center: boolean) => { this.telescopeCtl().readTelescopePosition(center) },
         onSetLivePosition: (enabled: boolean) => { this.telescopeCtl().setTelescopeLivePosition(enabled) }
       })
-    } else if (this.activePanel === 'tools') {
-      ToolsPanel({
+    } else if (this.activePanel === 'skyRelay') {
+      SkyRelayPanel({
         store: this.tools,
         configImportText: this.tools.configImportText,
         sessionImportText: this.tools.sessionImportText,
@@ -15459,9 +15413,53 @@ export struct WindowNativeNode {
         onSessionExport: () => { this.sessionToolStore.sessionExport() },
         onSessionShare: () => { this.sessionToolStore.sessionShare() },
         onSessionApply: () => { this.sessionToolStore.sessionApply() },
-        onSessionImportText: (value: string) => { this.tools.sessionImportText = value },
+        onSessionImportText: (value: string) => { this.tools.sessionImportText = value }
+      })
+    } else if (this.activePanel === 'notifications') {
+      NotificationsPanel({
+        store: this.notificationStore,
+        onRefreshReminders: () => { void this.notificationCtl().refreshStatus() },
+        onPreviewReminder: (item: AstronomyReminderItem) => { this.previewReminderLanding(item) },
+        onCancelReminder: (id: number) => { this.notificationCtl().cancelReminder(id) },
+        onClearReminders: () => { this.notificationCtl().clearReminders() },
+        onOpenCalendar: () => { this.openSubPanel('calendar') },
+        onToggleTopic: (topic: NotificationTopicId, v: boolean) => { this.notificationCtl().setTopicEnabled(topic, v) },
+        onToggleInAppSatellitePassAlert: (v: boolean) => {
+          this.notificationCtl().setInAppSatellitePassAlertEnabled(v)
+          this.refreshUpcomingSatellitePassPrompt()
+        },
+        onOpenSatellitePassWatchlist: () => {
+          this.satellitePassWatchlistCtl().setSearchQuery('')
+          this.satelliteStore.satPanelSection = 'watchlist'
+          this.openSubPanel('satellites')
+          this.resetActivePanelScroll()
+          this.publishSatellitePanelState()
+        },
+        onToggleHighlightOnly: (v: boolean) => { this.notificationCtl().setSubscriptionHighlightOnly(v) },
+        onApplyPreset: (presetId: SubscriptionPresetId) => { this.notificationCtl().applySubscriptionPreset(presetId) },
+        onTimingModeChange: (mode: string) => { this.notificationCtl().setTimingMode(mode) },
+        onSetLeadMinutes: (minutes: number) => { this.notificationCtl().setPassLeadMinutes(minutes) },
+        onLeadChange: (d: number) => {
+          const next = this.notificationStore.passLeadMinutes + d
+          this.notificationStore.passLeadMinutes = Math.min(60, Math.max(0, next))
+          this.notificationCtl().persistPreferences()
+        },
+        onToggleDnd: (v: boolean) => { this.notificationStore.dndEnabled = v; this.notificationCtl().persistPreferences() },
+        onToggleDndSatelliteOnly: (v: boolean) => { this.notificationCtl().setDndSatelliteOnly(v) },
+        onDndStartChange: (m: number) => { this.notificationStore.dndStartMinutes = m; this.notificationCtl().persistPreferences() },
+        onDndEndChange: (m: number) => { this.notificationStore.dndEndMinutes = m; this.notificationCtl().persistPreferences() },
+        onOpenWidgetStudio: () => { this.openSubPanel('widgets') },
+        onFeedbackHint: (text: string) => { this.flashHint(text) }
+      })
+    } else if (this.activePanel === 'diagnosticsLog') {
+      DiagnosticsLogPanel({
+        store: this.tools,
         onLoadLog: () => { this.tools.loadLog() },
-        onCollapseLog: () => { this.tools.logVisible = false }
+        onCopyLog: (text: string) => {
+          copyTextToClipboard(this.hostPlatformPort, text,
+            I18n.getLanguage().startsWith('zh') ? '诊断日志已复制' : 'Diagnostic log copied',
+            { flashHint: (msg: ResourceStr): void => this.flashHint(msg) })
+        }
       })
     } else if (this.activePanel.length > 0 && !isPanelContentHandled(this.activePanel)) {
       ConfigFallbackPanel({

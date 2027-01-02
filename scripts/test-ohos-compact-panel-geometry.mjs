@@ -94,7 +94,7 @@ test('all Settings tabs share the host panel scroll', () => {
   assert.match(page, /private resetActivePanelScroll\(\): void/);
 });
 
-test('Settings drops redundant tools and scripts tabs and More lists Settings before Tools', () => {
+test('Settings drops redundant tools and scripts tabs and More lists Notifications with system settings', () => {
   const settings = readFileSync(new URL('../harmonyos/ets-source/panels/panels/SettingsPanel.ets', import.meta.url), 'utf8');
   assert.doesNotMatch(settings, /\{ label: I18n\.t\('c0004'\), id: 4 \}/);
   assert.doesNotMatch(settings, /configTab === 4/);
@@ -104,9 +104,10 @@ test('Settings drops redundant tools and scripts tabs and More lists Settings be
   const actions = readFileSync(new URL('../harmonyos/ets-source/common/derive/actions.ets', import.meta.url), 'utf8');
   const more = actions.slice(actions.indexOf('export function moreActions'), actions.indexOf('export function observingHubActions'));
   const settingsIndex = more.indexOf("panel: 'settings'");
-  const toolsIndex = more.indexOf("panel: 'tools'");
+  const notificationsIndex = more.indexOf("panel: 'notifications'");
   assert.ok(settingsIndex >= 0, 'settings entry');
-  assert.ok(toolsIndex > settingsIndex, 'settings before tools');
+  assert.ok(notificationsIndex > settingsIndex, 'settings before notifications');
+  assert.ok(!more.includes("panel: 'tools'"), 'old tools entry must not remain');
 });
 
 test('expanded object details and dragging cannot cover the compact Dock', () => {

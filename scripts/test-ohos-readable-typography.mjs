@@ -83,10 +83,10 @@ assert.match(tabs, /minWidth: this.readableUi \? 76 : 60, minHeight: this.readab
 assert.match(tabs, /\.height\(this.readableUi \? 46 : 42\)/);
 assert.match(panel('layers/LayerSwitchRow.ets'), /\.height\(this\.hasHint\(\) \? \(this\.readableUi \? 64 : 56\) : \(this\.readableUi \? 50 : 42\)\)/);
 assert.match(panel('shell/PanelHeader.ets'), /fontSize\(panelFontSize\(18, this.readableUi\)\)/);
-const notifications = panel('settings/NotificationSection.ets');
+const notifications = panel('notifications/NotificationPreferencesSection.ets');
 assert.match(notifications, /topicSwitchRow\(/);
 assert.match(notifications, /Toggle\(\{ type: ToggleType\.Switch, isOn: (?:isOn|param\.isOn) \}\)\s*\.width\(44\)\.height\(24\)/);
-assert.match(notifications, /\.padding\(\{ left: 12, right: 10, top: 8, bottom: 8 \}\)/);
+assert.match(notifications, /\.padding\(\{ left: 12, right: 10, top: 6, bottom: 6 \}\)/);
 assert.match(panel('layers/LayerSpectralSection.ets'), /height\(this.readableUi \? 34 : 28\)/);
 for (const name of ['InfoRow', 'NavStarsToggleRow', 'SettingsChoiceButton', 'SettingsSwitchRow']) {
   const source = read(`harmonyos/ets-source/common/ui/${name}.ets`);

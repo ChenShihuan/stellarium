@@ -1,12 +1,12 @@
 # 天象与卫星通知订阅（Astronomy Notification Subscriptions）
 
-> 现状基线：2026-12-30。本文描述当前实现，已合并并取代 2026-11-11 的订阅与手动提醒旧稿及 2026-10-14 的 `NOTIFICATION-CONTENT-EXTENSION-DESIGN.md`、`NOTIFICATION-EVENT-CATALOG-DESIGN.md`（旧稿均已删除，历史见 git 与 CHANGELOG）；底层手动提醒 API 仍保持兼容，细节并入 §6。通知落地与选中锚定见 [ASTRONOMY-CALENDAR.md](ASTRONOMY-CALENDAR.md)、[SCREEN-ANCHOR-2026-09-09.md](SCREEN-ANCHOR-2026-09-09.md)；卫星凌掩元数据与优先级见 [OCCULTATION-TRANSIT-BAND-SYSTEM.md](OCCULTATION-TRANSIT-BAND-SYSTEM.md)；字段与命令以 [../CLI.md](../CLI.md) 为准，云端外发字段另见 [../../PRIVACY-POLICY.md](../../PRIVACY-POLICY.md)。
+> 现状基线：2027-01-01。本文描述当前实现，已合并并取代 2026-11-11 的订阅与手动提醒旧稿及 2026-10-14 的 `NOTIFICATION-CONTENT-EXTENSION-DESIGN.md`、`NOTIFICATION-EVENT-CATALOG-DESIGN.md`（旧稿均已删除，历史见 git 与 CHANGELOG）；底层手动提醒 API 仍保持兼容，细节并入 §6。通知落地与选中锚定见 [ASTRONOMY-CALENDAR.md](ASTRONOMY-CALENDAR.md)、[SCREEN-ANCHOR-2026-09-09.md](SCREEN-ANCHOR-2026-09-09.md)；卫星凌掩元数据与优先级见 [OCCULTATION-TRANSIT-BAND-SYSTEM.md](OCCULTATION-TRANSIT-BAND-SYSTEM.md)；字段与命令以 [../CLI.md](../CLI.md) 为准，云端外发字段另见 [../../PRIVACY-POLICY.md](../../PRIVACY-POLICY.md)。
 
 ## 1. 通道、范围与持久化
 
 - **本地代理提醒（`reminderAgentManager`）**：负责天象自动订阅、卫星过境/凌掩自动订阅以及用户手动预约的单场提醒；离线计算与调度，系统到点触发。
 - **应用内卫星过境浮窗**：打开应用时若 30 分钟内有提醒名单内的卫星过境，在星图上方弹出 3D 过境卡；不依赖系统通知权限，独立于订阅开关。
-- **卫星过境提醒名单（watchlist）**：默认固定为国际空间站 ISS（`25544`）、中国空间站天宫（`48274`）、哈勃空间望远镜（`20580`）；用户可在卫星插件面板「高级设置 → 过境提醒卫星名单」从本地目录搜索添加最多 6 颗自定义卫星（总计不超过 9 颗），设置页通知区最底部保留独立「过境提醒卫星名单」入口 item（`settingsOpenSatPassWatchlist`）直链跳转，并提示仅 48h 内可见过境且不在静默时段时会生成提醒。应用内浮窗、本地代理提醒及 `getTonightEvents` 近 48h 过境（天象日历/桌面卡片）统一使用该名单；星链列车展示与订阅维持现状；云端续接仍仅覆盖 ISS/天宫。
+- **卫星过境提醒名单（watchlist）**：默认固定为国际空间站 ISS（`25544`）、中国空间站天宫（`48274`）、哈勃空间望远镜（`20580`）；用户可在卫星插件面板「高级设置 → 过境提醒卫星名单」从本地目录搜索添加最多 6 颗自定义卫星（总计不超过 9 颗），独立的「通知提醒」页面在关联入口区保留「过境提醒卫星名单」item（`settingsOpenSatPassWatchlist`）直链跳转，并提示仅 48h 内可见过境且不在静默时段时会生成提醒。应用内浮窗、本地代理提醒及 `getTonightEvents` 近 48h 过境（天象日历/桌面卡片）统一使用该名单；星链列车展示与订阅维持现状；云端续接仍仅覆盖 ISS/天宫。
 - **华为 Push 云端订阅（`CloudPushSubscriptionService`）**：负责火箭发射、亮彗星/极光等突发动态、本地权限受限时的流星雨兜底，以及空间站过境的云端续接；需用户开启对应主题并同意隐私协议。
 - 三通道互不冒充：云端推送失败不影响本地提醒；本地通知失败不会伪造云端成功。
 - 新安装默认所有自动订阅与云端主题关闭；偏好文件 `stellarium_astronomy_reminders`、键 `manual_preferences_v1`，带 `subscriptionsVersion:1`。旧版手动偏好迁移时关闭自动订阅分类，保留静默时段与提前量等用户设置；非法或损坏偏好读取失败并阻止排程，不回退为“已开启”。
@@ -27,10 +27,14 @@
 | `qability/AstronomyReminderService.ets`、`AstronomyReminderMetadata.ts` | 发布/替换/核验/取消代理提醒，持久化所有权日志、旧记录保护、诊断 |
 | `qability/AstronomyNotificationService.ets` | 普通本地通知发布/取消/授权与系统状态查询 |
 | `capability/CloudPushSubscriptionService.ets` | Push 订阅同步/退订、摘要去重、粗粒度坐标与本地覆盖时间计算 |
-| `panels/settings/NotificationSection.ets` | 设置页通知区：主题/预设/高亮、应用内浮窗、时机/静默/提前量、通知区最底部独立「过境提醒卫星名单」直链 item（已移除「已注册提醒」列表 UI） |
+| `panels/panels/NotificationsPanel.ets` | 独立「通知提醒」页面组合：系统许可 → 已订阅的通知 → 订阅选择 → 时机/静默 → 关联入口 |
+| `panels/notifications/SubscribedNotificationsSection.ets` | 已订阅的通知列表：来源标记、查看、取消单条、刷新与确认后全部移除；说明本地登记与纯云端推送的边界 |
+| `panels/notifications/NotificationAccessCard.ets` | 系统通知许可状态与开启/管理入口；替代原设置页系统权限卡片中的通知行 |
+| `panels/notifications/NotificationPreferencesSection.ets`、`NotificationTimingSection.ets`、`NotificationRelatedSection.ets` | 订阅方案/主题/应用内浮窗、时机/静默/提前量、桌面小组件与过境提醒卫星名单入口 |
+| `common/derive/subscribedNotifications.ts` | 列表来源标签、时间文案与空列表原因（加载/错误/无权限/空）的纯展示判断 |
 | `panels/satellite/SatellitePassWatchlistSection.ets` | 卫星插件面板内的过境提醒卫星名单详细设置（默认 3 颗固定 + 自定义搜索/增删，最多 6 颗；含 48h 可见过境/静默时段提醒生成条件提示） |
 
-> 设置页已移除「已注册提醒」列表 UI（刷新/查看/取消/清除全部）；底层 `NotificationController` 订阅对账/提醒列表与手动提醒、日历详情手动预约/取消、小组件提醒同步及 CLI `getAstronomyReminders` / `cancelAstronomyReminder` / `clearAstronomyReminders` 均保留。
+> 通知设置已从「设置 → 设备与隐私」抽离为顶层「通知提醒」页面，并恢复“已订阅的通知”列表（刷新/查看/取消单条/全部移除）。列表显示系统已登记的本地提醒，包含自动订阅、日历预约与桌面小组件；火箭、极光等纯云端推送只体现在主题开关与云端状态中。取消单条或全部移除不会关闭对应订阅主题，后续对账仍可能重新生成自动订阅提醒。系统通知权限由通知页统一管理；帮助页底部与关于页底部仅保留诊断日志入口。
 
 - 偏好保存：串行写队列 `preferenceQueue`，写入前递增 `subscriptionRevision` 并记录待对账分类；落盘/刷新失败回滚到上次已保存值并显示错误。写入成功后在防抖时间触发对账与云端同步。
 - 对账：`reconcileSubscriptions` 按分类加载系统已注册提醒、读取系统通知状态与隐私同意，再加载订阅源并计算候选；前台、隐私同意、隐私缓存与 revision 在异步前后重复校验，过期请求不得发布。并发刷新合并为单飞；被忙碌操作挡住或退后台的刷新保留 `subscriptionRequested`，在前台/操作结束后恢复一次，不做定时轮询或后台自重试。
@@ -104,7 +108,7 @@
 - 冷启动/重启：从系统提醒列表与 journal 恢复所有权和路由，不重复发布；系统已删除的条目清理所有权记录。`list()` 合并桌面小组件预约条目（按 reminderId 映射 eventId/source），同步回写小组件提醒集合与规范化 `remindedEventIds`。
 - 点击路由：同时写入 WantAgent `parameters` 与 URI 回退 `skyinstrument://astronomy/reminder?notificationId=<id>&route=<encoded-json>`；QAbility 校验格式与面板白名单后消费，缺参数时仍保留精确 `eventId/eventAt/jd/target/observerPlanet` 语义。
 - 诊断：`getAstronomyReminders diagnostics` 或 `{"diagnostics":true}` 要求前台且隐私同意（异步前后各检查一次），只读返回白名单回读字段、实际/期望指纹、所有权与 WantAgent 参数/URI 是否存在、journal 摘要与修复状态；不输出任意 WantAgent 参数、原始 URI、token 或文件路径，且不修复/改写日志。
-- **手动单场与父层接口**：`NotificationController.scheduleEvent(event)` 接收日历事件，固定路由 `panel:'calendar'` 并保留 `eventId/eventAt`，返回带 `message?` 的结构化结果；`calendar.remind(id)`、`remindCalendarEvent` 与面板 host 使用同一结果，排程后的列表刷新失败不覆盖排程结果。旧 `refreshStatus/requestAccess/scheduleCountdown/scheduleAtDateTime/scheduleDailyAlarm/clearReminders` 及 DND/提前量入口保持兼容；三个旧快捷方法只调用 `openCalendar?()` 打开日历。`NotificationSection` 不再展示提醒列表（已移除列表/刷新/查看/取消/清除 UI 与 props），仅保留偏好 props 与通知区底部独立的 `settingsOpenSatPassWatchlist` 直链入口；提醒列表合并订阅、日历预约与小组件条目仍由 Store/Controller/CLI 维护。手动单场预约在 Controller 侧传 `dndEnabled:false` 豁免静默（见 §4）。
+- **手动单场与父层接口**：`NotificationController.scheduleEvent(event)` 接收日历事件，固定路由 `panel:'calendar'` 并保留 `eventId/eventAt`，返回带 `message?` 的结构化结果；`calendar.remind(id)`、`remindCalendarEvent` 与面板 host 使用同一结果，排程后的列表刷新失败不覆盖排程结果。旧 `refreshStatus/requestAccess/scheduleCountdown/scheduleAtDateTime/scheduleDailyAlarm/clearReminders` 及 DND/提前量入口保持兼容；三个旧快捷方法只调用 `openCalendar?()` 打开日历。`NotificationsPanel` 通过 `SubscribedNotificationsSection` 展示提醒列表并恢复刷新/查看/取消/全部移除回调；`settingsOpenSatPassWatchlist` 直链保留在关联入口区。提醒列表仍由 Store/Controller/CLI 维护，宿主通过既有 `refreshStatus/previewReminderLanding/cancelReminder/clearReminders` 路径接线。手动单场预约在 Controller 侧传 `dndEnabled:false` 豁免静默（见 §4）。
 - **底层服务校验**：`AstronomyReminderService.schedule(payload, bundleName?, preferences?, canInteract?, maxActiveReminders?)`；`bundleName` 为运行时包名，`maxActiveReminders` 可选 1–30（订阅对账传 24，手动不传），`canInteract` 拒绝返回 `interaction-unavailable`。payload 字段含 `eventAt/jd/target/observerPlanet/subscription/leadMinutes/quietHours`，`leadMinutes` 仅 calendar 可用且为 0–525600；`at` 与 `eventAt`/`leadMinutes` 差 ≤1 秒且不得晚于事件，触发时间先按分钟取整再检查 `>now+30000`（见 §4）。偏好校验含 `dndSatelliteOnly`：为真时偏好静默仅作用于 `kind:'satellite-pass'` 或 `subscription:'satellite'`；静默起点包含、终点不包含；`startMinutes===endMinutes` 在服务纯校验中不视为静默，`setQuietHours(true)` 拒绝相同起止。结果 reason 另含 `local-budget`、`metadata-unavailable`、`metadata-unverified`、`metadata-id-exhausted`、`metadata-commit-failed`、`ownership-mismatch`、`legacy-reminder-unverified`、`interaction-unavailable`。
 - **普通通知与平台边界**：`AstronomyNotificationService.publish` 校验 `id` 为非负 32 位整数、`title` ≤1024 字节、`text` ≤3072 字节、`lines` 最多 3 行（每行 ≤1024 字节）；带 route 时必须传运行时 bundle；`cancel(id)` 异步等待且 ID 0 有效。代理提醒系统配额为 API ≤25 共 30 条、API 26+ 共 64 条（未获权益可能为 0）；calendar 提醒使用设备本地 `LocalDateTime`，无 API 26 固定时区能力，设备时区变化后需重新选择/排程。
 
@@ -150,7 +154,7 @@
 | 重要提醒豁免静默勾选 | **未实现**：静默对卫星过境/凌掩直接跳过，对全类别静默下的天文事件尝试提前到静默前安全窗口；手动预约单场提醒豁免静默，但没有按类型勾选的“重要提醒”开关 |
 | 分类型点击路由 | **不同**：统一 WantAgent + URI 回退；卫星过境/凌掩走星图落地，天文事件按精确 ID/时刻进入天象日历；未实现“日月食→天文计算食页面、流星雨→流星雨面板、月相→月相面板” |
 | 图片通知 | **未实现**：无 `NOTIFICATION_CONTENT_PICTURE` 调用 |
-| 实况窗代码骨架 | **休眠/未获批**：存在 `LiveViewController.ets`（TIMER + 卫星 FlightLayout、暗适应/演示请求）、host 私有处理、面板 props 与静态源码测试；但 `NotificationSection`、`AstronomyCalendarPanel`、`SatellitePassAlertCard` 均未在模板中消费对应回调/属性，没有用户可达入口与功能测试；AGC 于 2026-10-09 以“天文观测不在开放场景内”退回，整改文档明确不得用 NAVIGATION/TIMER 变相申报；Debug Profile 中出现 `com.huawei.service.liveView.entry` 不等于获批或可用 |
+| 实况窗代码骨架 | **休眠/未获批**：存在 `LiveViewController.ets`（TIMER + 卫星 FlightLayout、暗适应/演示请求）、host 私有处理、面板 props 与静态源码测试；但 `NotificationsPanel` 及其分区、`AstronomyCalendarPanel`、`SatellitePassAlertCard` 均未在模板中消费对应回调/属性，没有用户可达入口与功能测试；AGC 于 2026-10-09 以“天文观测不在开放场景内”退回，整改文档明确不得用 NAVIGATION/TIMER 变相申报；Debug Profile 中出现 `com.huawei.service.liveView.entry` 不等于获批或可用 |
 | 远端通知门禁与内容推送 | **部分实现/边界不同**：`acceptsRemoteAstronomyMessage` 仅为纯函数并被测试调用，未接入运行期远端消息接收或本地提醒转换；当前云端订阅同步/点击与本地自动提醒分离，不把远端通知转成代理提醒 |
 | 隐私与 Push 边界 | **已替代**：旧稿“不接入 Push、不上传位置”不再成立；当前云端订阅同步的字段、粗粒度网格与隐私门禁见 §7 与 `PRIVACY-POLICY.md`；本地通知文案通常不含经纬度，卫星凌掩保存站点无名称时存在坐标回退例外 |
 | 代理提醒权益状态 | **已更新**：旧稿“权益待批”过时；代理提醒开放能力 2026-11-03 审核通过、2026-11-11 Profile 与发布/触发已验证，当前仍有设备配额与系统通知权限约束 |

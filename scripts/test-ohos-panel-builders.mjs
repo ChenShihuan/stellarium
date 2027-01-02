@@ -37,7 +37,7 @@ test('all panel routes are still present after the split', () => {
     'settings', 'calendar', 'widgets', 'astro', 'help', 'catalogs', 'oculars',
     'mosaicCamera', 'archaeoLines', 'angleMeasure', 'navStars', 'satellites', 'meteorshowers',
     'scenery3d', 'ar', 'skyCultureMaker', 'nebulaTextures', 'calendars', 'minorBodies',
-    'nomenclature', 'scripts', 'observing', 'telescope', 'tools'
+    'nomenclature', 'scripts', 'observing', 'telescope', 'skyRelay', 'notifications', 'diagnosticsLog'
   ];
   for (const panel of expected) assert.ok(found.has(panel), 'missing panel route: ' + panel);
 });

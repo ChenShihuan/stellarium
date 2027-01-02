@@ -117,13 +117,15 @@ test('watchlist details live in the satellite panel with a deep link from settin
   const section = read('panels/satellite/SatellitePassWatchlistSection.ets');
   assert.match(section, /SATELLITE_PASS_WATCHLIST_DEFAULT_IDS/);
   assert.match(section, /satelliteWatchlistQuery/);
-  const notification = read('panels/settings/NotificationSection.ets');
-  assert.doesNotMatch(notification, /SatellitePassWatchlistSection/);
-  assert.doesNotMatch(notification, /已注册提醒|onClearReminders|onRefreshReminders/);
-  assert.match(notification, /settingsOpenSatPassWatchlist/);
-  assert.match(notification, /onOpenSatellitePassWatchlist/);
-  assert.ok(notification.indexOf('settingsOpenSatPassWatchlist') > notification.indexOf('桌面小组件工作台'),
-    'watchlist entry must be the standalone item at the bottom of the notification area');
+  const related = read('panels/notifications/NotificationRelatedSection.ets');
+  assert.doesNotMatch(related, /SatellitePassWatchlistSection/);
+  assert.match(related, /settingsOpenSatPassWatchlist/);
+  assert.match(related, /onOpenSatellitePassWatchlist/);
+  assert.ok(related.indexOf('settingsOpenSatPassWatchlist') > related.indexOf('桌面小组件工作台'),
+    'watchlist entry must remain the standalone item below the widget entry');
+  const list = read('panels/notifications/SubscribedNotificationsSection.ets');
+  assert.match(list, /已订阅的通知/);
+  assert.match(list, /onClearAll\(\)/);
   const host = read('pages/MainWindowNativeNode.ets');
   assert.match(host, /satelliteStore\.satPanelSection = 'watchlist'/);
   assert.match(host, /openSubPanel\('satellites'\)/);

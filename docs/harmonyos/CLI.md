@@ -444,6 +444,9 @@ node scripts/stellarium-cli.mjs --command openUiPanel --payload settingsInformat
 node scripts/stellarium-cli.mjs --command openUiPanel --payload settingsTime
 node scripts/stellarium-cli.mjs --command openUiPanel --payload settingsPrivacy
 node scripts/stellarium-cli.mjs --command openUiPanel --payload settingsPlugins
+node scripts/stellarium-cli.mjs --command openUiPanel --payload notifications
+node scripts/stellarium-cli.mjs --command openUiPanel --payload automationHub
+node scripts/stellarium-cli.mjs --command openUiPanel --payload skyRelay
 node scripts/stellarium-cli.mjs --command backUiPanel
 node scripts/stellarium-cli.mjs --command closeUiPanel
 ```
@@ -459,7 +462,7 @@ node scripts/stellarium-cli.mjs --device <设备ID> --command setGyroscopeEnable
 
 `settingsInformation`、`settingsTime` 是设置子页语义入口，复用 `selectConfigTab` 的正常转场；不需要寻找标签坐标。打开后可用 `setInformationSetting`、`setDateFormat`、`setTimeFormat`、`setTimeSetting` 修改选项，以对应查询命令确认结果。`accepted` 仍只代表路由请求已接收，截图/布局树用于确认子页实际呈现，不能把该回执当成动画已完成。
 
-`settingsPrivacy` 打开设备与隐私子页，复用 `selectConfigTab(-1)`；不会撤回或授予同意，隐私决定仍由用户操作。隐私尚未同意时，普通 CLI 不得绕过启动门禁进入 Qt。`settingsPlugins` 打开设置「插件管理」子页（`configTab 6`），供插件中心路由与卡片状态回归，不触达任何网络能力。
+`openUiPanel notifications` 打开独立的「通知提醒」页面（系统许可、已订阅的通知、订阅主题、时机/静默与关联入口）；`openUiPanel automationHub` 打开「工具与自动化」入口页（脚本、星图文化制作器、命令控制台、星空接力）；`openUiPanel skyRelay` 直接打开其子面板「星空接力」，包含截图、配置备份与会话接续，返回回到「工具与自动化」。旧面板名 `tools` 仍被接受并归一化为 `automationHub`，不会打开通知页或星空接力，供旧 CLI 与历史路由兼容。`settingsPrivacy` 打开设备与隐私子页，复用 `selectConfigTab(-1)`，仅保留触觉与系统权限设置；不会撤回或授予同意，隐私决定仍由用户操作。隐私尚未同意时，普通 CLI 不得绕过启动门禁进入 Qt。`settingsPlugins` 打开设置「插件管理」子页（`configTab 6`），供插件中心路由与卡片状态回归，不触达任何网络能力。
 
 插件入口也可以通过同一条本机 UI 命令回归：
 
@@ -745,7 +748,7 @@ node scripts/stellarium-cli.mjs --command applyCollaborationSession --payload '<
 | `setNotificationQuietHours` | JSON `{enabled,startMinutes,endMinutes}` | 分钟为 0–1439 整数；保存静默时段并返回实际结果，仅前台且隐私已同意可用 |
 | `setNotificationSatelliteWatchlist` | JSON 数组：字符串 NORAD ID 或 `{id,name,englishName}`，最多 6 项 | 保存卫星过境提醒自定义名单（默认固定 ISS 25544 / 天宫 48274 / 哈勃 20580），并触发卫星订阅重排；`getNotificationSubscriptionState.state.satellitePassCustom` 可回读 |
 
-`openUiPanel calendar` 打开图文时间线；`openUiPanel settingsPrivacy` 打开触觉/通知设置。天象日历已叠加日月食、卫星过境、保存凌掩/掩星、火箭/再入与云端动态事件，流星雨时间为目录模型估算。卫星订阅传显式真实历元 `startJD`，原生 `getPassPredictionsAtEpoch()` 以只读方式独立预测（OEM 优先、窗口外回退 TLE/SGP4）；`explicit_epoch_prediction_unsupported` 仅保留为兼容失败封闭，不回退到修改模拟时间的旧预测器。过境提醒卫星名单详细设置位于卫星插件面板（`setSatellitePanelSection watchlist` 或设置页通知区直链），`getTonightEvents` 支持可选 JSON `{satelliteIds:[...]}`（默认 ISS/天宫/哈勃，最多 9 颗）统一驱动近 48h 过境、天象日历与桌面卡片；星链列车展示与订阅维持现状。提醒 CLI 与界面共同读取本地偏好，保留系统 ID、事件时刻和返回路由；不可用时明确失败，不能把“请求已接收”当作提醒生效。日历详情当前没有专用语义滚动命令（`setAstroScroll` 仅用于天文计算面板），真机验证详情下方操作按钮时使用 `uitest uiInput swipe` 手势滚动后按 `ohos-ui-dump` 边界命中；详见 `specs/HAPTIC-FEEDBACK-TRIAL.md`、`specs/ASTRONOMY-CALENDAR.md`。
+`openUiPanel calendar` 打开图文时间线；`openUiPanel settingsPrivacy` 打开触觉与系统权限设置，通知设置使用 `openUiPanel notifications`。天象日历已叠加日月食、卫星过境、保存凌掩/掩星、火箭/再入与云端动态事件，流星雨时间为目录模型估算。卫星订阅传显式真实历元 `startJD`，原生 `getPassPredictionsAtEpoch()` 以只读方式独立预测（OEM 优先、窗口外回退 TLE/SGP4）；`explicit_epoch_prediction_unsupported` 仅保留为兼容失败封闭，不回退到修改模拟时间的旧预测器。过境提醒卫星名单详细设置位于卫星插件面板（`setSatellitePanelSection watchlist` 或通知提醒页关联入口直链），`getTonightEvents` 支持可选 JSON `{satelliteIds:[...]}`（默认 ISS/天宫/哈勃，最多 9 颗）统一驱动近 48h 过境、天象日历与桌面卡片；星链列车展示与订阅维持现状。提醒 CLI 与界面共同读取本地偏好，保留系统 ID、事件时刻和返回路由；不可用时明确失败，不能把“请求已接收”当作提醒生效。日历详情当前没有专用语义滚动命令（`setAstroScroll` 仅用于天文计算面板），真机验证详情下方操作按钮时使用 `uitest uiInput swipe` 手势滚动后按 `ohos-ui-dump` 边界命中；详见 `specs/HAPTIC-FEEDBACK-TRIAL.md`、`specs/ASTRONOMY-CALENDAR.md`。
 
 ## PC 响应式布局与触控诊断
 

@@ -65,7 +65,7 @@ test('Key panels migrate verbose explanations into InfoTipButton and protect res
     'harmonyos/ets-source/panels/layers/ObservationAidBlock.ets',
     'harmonyos/ets-source/panels/location/PlaceEnvironmentSection.ets',
     'harmonyos/ets-source/panels/settings/HapticSection.ets',
-    'harmonyos/ets-source/panels/settings/NotificationSection.ets',
+    'harmonyos/ets-source/panels/notifications/NotificationPreferencesSection.ets',
     'harmonyos/ets-source/panels/time/SiderealTimeRow.ets',
     'harmonyos/ets-source/panels/panels/SettingsPanel.ets',
     'harmonyos/ets-source/panels/panels/AstronomyCalendarPanel.ets',
